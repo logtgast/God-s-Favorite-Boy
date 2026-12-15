@@ -49,39 +49,54 @@ export const NPCS: NpcDef[] = [
 ];
 
 /**
- * Relación con 7 ejes independientes -100..100 (decisión #36/#37):
- * un personaje puede confiar en quien detesta, admirar a quien teme, etc.
+ * Relación con 10 ejes independientes (decisión #36/#37, extendida):
+ * un personaje puede confiarse en quien detesta, admirar a quien teme, etc.
+ * El odio solo crece (0..100); los demás ejes son -100..100.
  */
 export interface RelationVector {
   confianza: number;
   afecto: number;
+  amistad: number;
   respeto: number;
   deseo: number;
   admiracion: number;
   miedo: number;
   resentimiento: number;
+  rivalidad: number;
+  /** 0..100 — coexiste con amistad (sentimientos contrapuestos). */
+  odio: number;
 }
 
-export type Relations = Record<string, RelationVector>;
+export type Relations = Record<string, RelationVector & { sentimientosContrapuestos?: boolean }>;
 
 export function createRelation(v: Partial<RelationVector> = {}): RelationVector {
   return {
     confianza: v.confianza ?? 0,
     afecto: v.afecto ?? 0,
+    amistad: v.amistad ?? 0,
     respeto: v.respeto ?? 0,
     deseo: v.deseo ?? 0,
     admiracion: v.admiracion ?? 0,
     miedo: v.miedo ?? 0,
     resentimiento: v.resentimiento ?? 0,
+    rivalidad: v.rivalidad ?? 0,
+    odio: Math.max(0, v.odio ?? 0),
   };
 }
 
-export function relationWith(relations: Relations, npcId: string): RelationVector {
+/** Rellena ejes ausentes (guardados de versiones anteriores). */
+export function normalizeRelation(r: Partial<RelationVector> & { sentimientosContrapuestos?: boolean }): RelationVector & { sentimientosContrapuestos?: boolean } {
+  const full = createRelation(r as Partial<RelationVector>);
+  return { ...full, sentimientosContrapuestos: r.sentimientosContrapuestos ?? false };
+}
+
+export function relationWith(relations: Relations, npcId: string): RelationVector & { sentimientosContrapuestos?: boolean } {
   if (!relations[npcId]) relations[npcId] = createRelation();
   return relations[npcId];
 }
 
 const clamp = (v: number) => Math.max(-100, Math.min(100, v));
+const clampHate = (v: number) => Math.max(0, Math.min(100, v));
 
 export function bumpRelation(
   relations: Relations,
@@ -91,8 +106,71 @@ export function bumpRelation(
   const r = relationWith(relations, npcId);
   for (const [k, d] of Object.entries(deltas)) {
     const key = k as keyof RelationVector;
-    r[key] = clamp(r[key] + (d ?? 0));
+    r[key] = key === "odio" ? clampHate(r[key] + (d ?? 0)) : clamp(r[key] + (d ?? 0));
   }
+  updateContradictory(r);
+}
+
+// ---------------- Eventos de relación (reglas de evolución) ----------------
+
+export type RelationEventType =
+  | "fidelidad"
+  | "traicion"
+  | "generosidad"
+  | "insulto"
+  | "amenaza"
+  | "heroismo";
+
+/**
+ * Aplica un evento social con intensidad 1..10 según las reglas canónicas:
+ *  - fidelidad:     confianza ×2, amistad +i
+ *  - traicion:      confianza −3i, resentimiento +2i, odio +i
+ *  - generosidad:   afecto +1.5i, amistad +i
+ *  - insulto:       afecto −i, resentimiento +1.5i
+ *  - amenaza:       miedo +2i, confianza −i
+ *  - heroismo:      admiración +2i, respeto +i
+ */
+export function applyRelationEvent(
+  relations: Relations,
+  npcId: string,
+  event: RelationEventType,
+  intensity: number,
+): void {
+  const r = relationWith(relations, npcId);
+  const i = Math.max(1, Math.min(10, intensity));
+  switch (event) {
+    case "fidelidad":
+      r.confianza = clamp(r.confianza + i * 2);
+      r.amistad = clamp(r.amistad + i);
+      break;
+    case "traicion":
+      r.confianza = clamp(r.confianza - i * 3);
+      r.resentimiento = clamp(r.resentimiento + i * 2);
+      r.odio = clampHate(r.odio + i);
+      break;
+    case "generosidad":
+      r.afecto = clamp(r.afecto + i * 1.5);
+      r.amistad = clamp(r.amistad + i);
+      break;
+    case "insulto":
+      r.afecto = clamp(r.afecto - i);
+      r.resentimiento = clamp(r.resentimiento + i * 1.5);
+      break;
+    case "amenaza":
+      r.miedo = clamp(r.miedo + i * 2);
+      r.confianza = clamp(r.confianza - i);
+      break;
+    case "heroismo":
+      r.admiracion = clamp(r.admiracion + i * 2);
+      r.respeto = clamp(r.respeto + i);
+      break;
+  }
+  updateContradictory(r);
+}
+
+/** Amistad y odio pueden coexistir (sentimientos contrapuestos). */
+export function updateContradictory(r: RelationVector & { sentimientosContrapuestos?: boolean }): void {
+  r.sentimientosContrapuestos = r.amistad > 50 && r.odio > 50;
 }
 
 /** Reputación general del humano por ámbito (memoria institucional #43). */

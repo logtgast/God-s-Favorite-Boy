@@ -65,3 +65,30 @@ export function createNeeds(initial: Partial<Needs> = {}): Needs {
   }
   return needs;
 }
+
+// ---------------- Emergencias: umbral severo y acción requerida ----------------
+
+/** Bajo este valor la necesidad está en estado de emergencia (severe). */
+export const SEVERE_THRESHOLD = 15;
+
+/** Acción mínima que resuelve cada necesidad crítica (decisión automática). */
+export const NEED_REQUIRED_ACTION: Partial<Record<NeedKey, string>> = {
+  hambre: "comer",
+  sed: "beber_agua",
+  energia: "dormir",
+  higiene: "higiene",
+  social: "socializar",
+};
+
+/** Necesidades en estado de emergencia ahora mismo. */
+export function severeNeeds(needs: Needs): NeedKey[] {
+  return NEED_KEYS.filter((k) => needs[k] < SEVERE_THRESHOLD);
+}
+
+/** Acción requerida por la necesidad crítica más apremiante, si la hay. */
+export function requiredEmergencyAction(needs: Needs): string | null {
+  const severe = severeNeeds(needs);
+  if (severe.length === 0) return null;
+  severe.sort((a, b) => needUrgency(needs[a]) - needUrgency(needs[b]));
+  return NEED_REQUIRED_ACTION[severe[severe.length - 1]] ?? null;
+}

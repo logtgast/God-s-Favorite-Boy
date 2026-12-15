@@ -23,29 +23,51 @@ Referencias de diseño mapeadas en `docs/reference-mechanics.md`.
   - Lineal en la zona cómoda, cuadrática en crisis. Evita el patológico "solo bebe en agonía" que producía la exponencial.
 - **Dinero como necesidad virtual**: `finUrg = clamp((25 - money) * 6 + debt * 2, 0, 200)`; trabajar "satisface" con `pressure = min(170, finUrg * (0.6 + wage))`.
 
-## 4. Emociones y ánimo (RimWorld)
+## 4. Emociones, estrés y ánimo (RimWorld + CK3)
 
-- 10 emociones como **moodlets con decay exponencial** por half-life (6–16 h).
+- 12 emociones como **moodlets con decay exponencial** por half-life (6–20 h),
+  incluidas `satisfaccion` y `desesperacion`.
 - Convención: magnitud positiva 0..100; las de valencia negativa se restan en el agregado.
 - `aggregateMood` = emociones (55%) + necesidades (65% × desviación de 55) + salud (40% × desviación de 70), amortiguado por entereza `(compostura + voluntad)/2`.
-- **Colapso mental** si mood < umbral (`-55 + resistencia*0.25`): apático / ansioso / iracundo según emoción dominante.
+- **Colapso mental** si mood < umbral (`-55 + resistencia*0.25 − estrés*0.1`): apático / ansioso / iracundo según emoción dominante.
+- **Reglas de transición** (`emotionImpulses`, deterministas y sin estado oculto):
+  - Tristeza > 80 → drena alegría 2/h.
+  - Ansiedad > 90 → penalización temporal de disciplina (−25).
+  - Ira > 70 con percepción < 45 → **acciones impulsivas** (+18 a beber/apostar).
+  - Desesperación > 70 → el estrés sube 2/h.
+- **Estrés como stat (CK3 stress engine)** 0..100 en `HumanState.stress`:
+  - Sube 5/h con hambre o energía < 10 (y drena salud 1/h); desesperación añade 2/h.
+  - Baja 2×(compostura/100)/h, +1.5/h extra durmiendo.
+  - Estrés > 50 penaliza el esfuerzo sostenido y busca alivio (confort, dormir, lavarse).
+  - Acerca el umbral de colapso (−0.1 por punto).
+
+## 4b. Emergencias de necesidades
+
+- Umbral severo: valor < 15 → `severeNeeds`.
+- Cada necesidad mapea su **acción requerida** (`comer`, `beber_agua`, `dormir`, `higiene`, `socializar`).
+- La emergencia **siempre interrumpe** la acción en curso (ver §11).
 
 ## 5. Personalidad y decisión (CK3 + utilidad multi-factor)
 
-`scoreAction` suma 9 factores ponderados:
+- **17 traits** (0..100), incluidos pereza, cobardía, altruismo, egoísmo y arrogancia.
+  - Pereza frena el esfuerzo sostenido (trabajar/estudiar/entrenar −12 máx).
+  - Cobardía evita riesgo físico (peleas/aventura −20 máx).
+- **10 valores**, incluidos moralidad y justicia (tensión ética).
+- `scoreAction` suma 9 factores ponderados:
 
 1. Satisfacción de necesidades: Σ `satisfies[n] × urg(n)` — dominante.
 2. Motivaciones (1..100) por tipo de acción.
 3. Traits (diligencia, curiosidad, templanza…).
 4. Tensión ética (valores violados penalizan).
 5. Ánimo (mood bajo reduce acciones exigentes).
-6. Gustos / fobias / antojos / metas activas.
+6. Gustos / fobias / antojos / **objetivos con horizonte** (inmediata 1.0, corto 0.9, mediano 0.75, largo 0.6).
 7. Presión económica (finUrg).
 8. Hábito: repetir una acción reciente tiene coste/beneficio (rutinas emergentes).
 9. Sesgo de susurro + ruido gaussiano.
 
 - **Deber laboral**: hábito +20 + diligencia×16 en horario 8–18 h con profesión.
 - **Espontaneidad 8%**: elige la 2ª/3ª opción — variabilidad emergente sin romper el determinismo (el 8% viene del RNG con semilla).
+- **Regla de compromiso (+25)**: la acción en curso solo se abandona si la mejor alternativa la supera en +25 puntos, salvo emergencia de necesidad crítica (siempre interrumpe). Solo ciertas acciones son interrumpibles (social, ocio, rezar, lavarse, beber, apostar); dormir/comer/viajar se completan.
 - Viajes como acciones (`viajar_<loc>`): heredan urgencia de lo que resuelven en destino.
 
 ## 6. Habilidades y estudio (regla canónica #21)
@@ -54,36 +76,61 @@ Referencias de diseño mapeadas en `docs/reference-mechanics.md`.
 - **El nivel 3+ exige estudio formal**: 40 h acumuladas por nivel marcan `studied`.
 - Multiplicadores: aptitud del atributo rector, capacidad de aprendizaje, edad (`ageFactor`: 1.0 hasta 30).
 
-## 7. Salud y muerte (CK3)
+## 7. Relaciones multidimensionales (10 ejes)
+
+`confianza, afecto, amistad, respeto, deseo, admiracion, miedo, resentimiento, rivalidad, odio` (odio solo crece, 0..100).
+
+- **Eventos canónicos** (`applyRelationEvent`) con intensidad 1..10:
+  - fidelidad: confianza +2i, amistad +i
+  - traicion: confianza −3i, resentimiento +2i, odio +i
+  - generosidad: afecto +1.5i, amistad +i
+  - insulto: afecto −i, resentimiento +1.5i
+  - amenaza: miedo +2i, confianza −i
+  - heroismo: admiración +2i, respeto +i
+- **Sentimientos contrapuestos**: amistad > 50 y odio > 50 pueden coexistir (flag `sentimientosContrapuestos`).
+- Los encuentros sociales registran `keyKind: "traicion"` en las discusiones → episodio clave del marco memorial.
+
+## 7b. Marco memorial (listo para la IA)
+
+- **Episódica**: memorias consolidadas con carga emocional (decay suave >30 días).
+- **Semántica**: `professions`, `technologies`, `loci` (`learnSemantic`).
+- **Episodios clave**: promesas / traiciones / descubrimientos — nunca se recortan primero.
+- **Resumen diario mecánico** (últimos 60 días; la IA lo sustituirá).
+- **`getRelevantContext(t, queryType, charsLimit=12000)`**: episodios clave → memorias salientes → hechos semánticos → eventos recientes → resúmenes diarios, truncado al presupuesto de caracteres. Verificado: ~3.000 chars tras 1 año simulado.
+
+## 8. Salud y muerte (CK3)
 
 - Barra de salud + condiciones con severidad y progresión por hora (reposo cura).
 - Enfermedad diaria probabilística (higiene, edad).
-- **Muerte anual**: `risk = 0.0012 + 0.0035·(años_pasados_del_prime_genético/12)^1.8`, ajustada por salud, carga de condiciones y constitución. Muerte del humano = muerte de la deidad (salvo habilidades futuras).
+- **Mortalidad natural** (chequeo diario): antes de los 55 riesgo base bajo + carga de condiciones; desde los 55:
+  `P = ((edad−50)^2.2 / 10000) × (2.0 − CON/100)`, ×1.5 si salud < 50, + carga de condiciones.
+  Fallo orgánico/paro cardíaco. Muerte del humano = muerte de la deidad, salvo Pergaminos de Resurrección o Transferencia de Alma (fase futura).
 
-## 8. Economía
+## 9. Economía
 
 - Precios por servicio; `pay` con **crédito de emergencia ≤30 y solo si deuda < 50** (si no, la acción falla).
 - `comer` gratis en cuartos del castillo (`freeAt`); `comer_bien` es lujo (`noCredit: true`).
 - Salarios de entrada: mozo 0.35, apaniguado 0.5, escribano aprendiz… (por hora de juego).
 - Interés diario sobre deuda. Balance verificado: deuda 265 → 19.7 en 60 días con comer-gratis + lujo-sin-crédito.
 
-## 9. Deidad y susurros (fase 1)
+## 10. Deidad y susurros (fase 1)
 
 - **Susurros de 30 caracteres**, sin límite de cantidad. Historial en `deityWhisperHistory`.
 - Palabras clave → **sesgo de decisión** (bias en el scoring de acciones correspondientes).
 - `DeityBond`: `trust`, `perceivedIntent` (lo que el humano cree que la deidad quiere — stat clave), `devotion` (decae con el upkeep diario).
 - **Puerto de IA** (fase 2): reemplazar el keyword-map de `sendWhisper` por interpretación LLM, y el resumen mecánico de `EpisodicMemory.consolidate` por consolidación con modelo. El EventLog ya guarda carga emocional por evento para eso.
 
-## 10. Ciclo de paso (`step`)
+## 11. Ciclo de paso (`step`)
 
 Slices ≤ 60 min:
 1. Decay de necesidades + restauración de la acción en curso.
-2. Decay de emociones.
+2. Decay de emociones + **estrés** (acumulación/disipación) + transiciones emocionales.
 3. Fin de acción → efectos (`finishAction`: pagar/cobrar, viajes, resaca, apuestas, estudio, adicciones).
-4. Colapso mental posible.
-5. Nueva decisión (`decideNextAction`) → `startAction` (paga, asigna primer empleo si no hay profesión, sociales con NPCs del lugar).
-6. Al cambiar de día: `dailyUpkeep` (salud, enfermedad, interés, riesgo de muerte, adicciones, consolidación de recuerdos, devoción).
+4. Si la acción sigue activa: **regla de compromiso** — interrupción si la mejor alternativa supera +25 (o emergencia).
+5. Colapso mental posible (umbral con estrés).
+6. Nueva decisión (`decideNextAction`) → `startAction` (paga, asigna primer empleo + promesa si no hay profesión, sociales con eventos de relación).
+7. Al cambiar de día: `dailyUpkeep` (salud, enfermedad, interés, riesgo de muerte, adicciones, consolidación de recuerdos + resumen diario, devoción).
 
-## Estado actual verificado (seed 42, 90 días)
+## Estado actual verificado (seed 42, 365 días)
 
-Vive, come/bebe/duerme con necesidades estables, se mueve por 8 localizaciones, socializa, estudia, consigue oficio, apuesta y desarrolla adicciones, enferma ocasionalmente, obedece susurros con sesgo, catch-up y save/load correctos. 14/14 tests de humo en verde (`npm test`).
+Vive, come/bebe/duerme con necesidades estables, se mueve por 8 localizaciones, socializa, estudia (1 estudio formal completo), consigue oficio y trabaja ~98 veces, apuesta, desarrolla adicciones, interrumpe actividades por emergencias (~1/día, sin thrash), enferma ocasionalmente, obedece susurros con sesgo, catch-up y save/load correctos, contexto IA ~3.000 chars tras un año. **27/27 tests en verde** (`npm test`).

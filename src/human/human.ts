@@ -43,6 +43,10 @@ export interface HumanState {
   breakdown: string; // BreakdownState
   breakdownUntil: number; // minuto de juego
 
+  /** Estrés acumulado 0..100 (CK3 stress engine): sube con necesidades
+   *  críticas y actos contra los valores; baja con descanso y entereza. */
+  stress: number;
+
   /** Vínculo con la deidad (stub para la IA futura). */
   deity: DeityBond;
 
@@ -117,6 +121,7 @@ export function createHuman(opts: HumanCreationOptions): HumanState {
     homeLocationId: opts.homeLocationId ?? "castillo_zeal",
     breakdown: "ninguno",
     breakdownUntil: 0,
+    stress: 0,
     deity: createDeityBond(),
     announcedStudies: [],
     currentAction: null,

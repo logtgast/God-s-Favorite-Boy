@@ -36,8 +36,9 @@ function parseArgs(): Record<string, string | boolean> {
 }
 
 const GOALS: Goal[] = [
-  { id: "g1", kind: "formacion", description: "Aprender un oficio decente en el castillo", priority: 70, progress: 0 },
-  { id: "g2", kind: "riqueza", description: "Ahorrar para dejar los cuartos de servicio", priority: 45, progress: 0 },
+  { id: "g1", kind: "formacion", description: "Aprender un oficio decente en el castillo", priority: 70, progress: 0, horizon: "corto" },
+  { id: "g2", kind: "riqueza", description: "Ahorrar para dejar los cuartos de servicio", priority: 45, progress: 0, horizon: "mediano" },
+  { id: "g3", kind: "vida_tranquila", description: "Algún día vivir sin deberle nada a nadie", priority: 30, progress: 0, horizon: "largo" },
 ];
 
 function newWorld(seed: number): WorldState {
@@ -98,6 +99,7 @@ function panel(w: WorldState): void {
   console.log(`\n╔════ ${h.name} · ${formatGameDate(w.clock.t)} ════`);
   console.log(`║ ${loc.name} · ${h.ageYears} años · ${h.professionId ?? "sin oficio"} · ${h.money.toFixed(1)} monedas (deuda ${h.debt.toFixed(1)})`);
   console.log(`║ Salud ${bar(h.health.salud)} ${h.health.salud.toFixed(0)}`);
+  console.log(`║ Estrés ${bar(h.stress)} ${h.stress.toFixed(0)}`);
   const needs = Object.entries(h.needs) as Array<[string, number]>;
   for (const [k, v] of needs) {
     console.log(`║ ${(k + " ".repeat(8)).slice(0, 8)} ${bar(v)} ${v.toFixed(0)}`);

@@ -5,8 +5,11 @@ jugabilidad emergente: un humano simulado minuto a minuto que vive, decide,
 trabaja, sufre y envejece, anclado al alma de una deidad desterrada (el jugador)
 que solo puede susurrarle.
 
-**Estado**: base mecánica funcional, 14/14 tests en verde. La IA y las memorias
-avanzadas se integran sobre esta base (puertos ya preparados, ver abajo).
+**Estado**: base mecánica extendida, 27/27 tests en verde. Incluye estrés (CK3),
+transiciones emocionales, metas por horizonte, relaciones de 10 ejes con eventos,
+marco memorial con episodios clave y contexto para IA (12.000 chars), mortalidad
+natural desde los 55 y regla de interrupción de acciones. La IA local y las
+memorias inteligentes se integran sobre esta base (puertos ya preparados).
 
 ## Requisitos
 
@@ -43,7 +46,7 @@ Comandos: `estado`, `tiempo <N[m|h|d]>`, `susurro <texto>` (máx. 30 caracteres)
 ### Simulación por lotes
 
 ```bash
-npm test                          # 14 tests de humo
+npm test                          # 27 tests (humo + mecánicas extendidas)
 npm run sim                       # 60 días con seed 42
 node src/run.ts --days 90 --seed 42 --whisper "trabaja duro" --catchup-minutes 240
 ```
@@ -73,9 +76,11 @@ docs/           reference-mechanics.md (mapeo CK3/Godville/Sims/RimWorld/DF/Vict
 
 1. **Susurros**: `sendWhisper` usa hoy un keyword-map → bias. Reemplazar por
    interpretación LLM que produzca el mismo `bias` estructurado.
-2. **Memoria**: `EpisodicMemory.consolidate` resume mecánicamente (umbral de
-   carga emocional). Reemplazar por consolidación con modelo; el EventLog ya
-   guarda `emotionalCharge` por evento.
+2. **Memoria**: el marco memorial ya tiene episodios clave (promesas, traiciones,
+   descubrimientos), memoria semántica y resúmenes diarios. `getRelevantContext`
+   entrega el contexto priorizado y truncado a 12.000 chars — la IA solo tiene
+   que reemplazar el resumen mecánico por consolidación con modelo; el EventLog
+   ya guarda `emotionalCharge` por evento.
 3. **`perceivedIntent`**: hoy heurístico; es el stat clave ("lo que el humano
    cree que la deidad quiere") y el punto natural de entrada de narrativa IA.
 

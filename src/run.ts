@@ -30,8 +30,9 @@ function main(): void {
   const seed = Number(args.seed ?? 42);
 
   const goals: Goal[] = [
-    { id: "g1", kind: "formacion", description: "Aprender un oficio decente en el castillo", priority: 70, progress: 0 },
-    { id: "g2", kind: "riqueza", description: "Ahorrar para dejar los cuartos de servicio", priority: 45, progress: 0 },
+    { id: "g1", kind: "formacion", description: "Aprender un oficio decente en el castillo", priority: 70, progress: 0, horizon: "corto" },
+    { id: "g2", kind: "riqueza", description: "Ahorrar para dejar los cuartos de servicio", priority: 45, progress: 0, horizon: "mediano" },
+    { id: "g3", kind: "vida_tranquila", description: "Algún día vivir sin deberle nada a nadie", priority: 30, progress: 0, horizon: "largo" },
   ];
 
   const world = createWorld({

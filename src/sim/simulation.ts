@@ -8,7 +8,7 @@ import type { GameEvent } from "../core/events.ts";
 import { createHuman, refreshHuman, tickNeeds } from "../human/human.ts";
 import type { HumanState, HumanCreationOptions } from "../human/human.ts";
 import {
-  decayEmotions, addEmotion, aggregateMood, evaluateBreakdown, breakdownThreshold,
+  decayEmotions, addEmotion, aggregateMood, evaluateBreakdown, breakdownThreshold, emotionImpulses,
 } from "../human/emotions.ts";
 import { averageNeed, clampNeed } from "../human/needs.ts";
 import { EMOTION_KEYS } from "../human/emotions.ts";
@@ -18,13 +18,13 @@ import {
 import { gainSkillXp, addStudyHours, findProfession, PROFESSIONS, professionEligible } from "../human/skills.ts";
 import { createPersonality } from "../human/personality.ts";
 import type { Goal, Tag } from "../human/personality.ts";
-import { bumpRelation, createReputation, NPCS, findLocation } from "../world/world.ts";
+import { bumpRelation, applyRelationEvent, normalizeRelation, createReputation, NPCS, findLocation } from "../world/world.ts";
 import type { Relations, Reputation } from "../world/world.ts";
 import { createEconomy, pay, earn } from "../world/economy.ts";
 import type { EconomyState } from "../world/economy.ts";
 import { findAction, isTravel, travelTarget } from "./actions.ts";
 import type { ActionDef } from "./actions.ts";
-import { decideNextAction, actionDuration } from "./decision.ts";
+import { decideNextAction, actionDuration, considerInterrupt } from "./decision.ts";
 import type { DecisionContext } from "./decision.ts";
 
 export interface WorldState {
@@ -141,11 +141,21 @@ export function loadWorld(json: string): WorldState {
   const snap = JSON.parse(json) as Snapshot;
   if (snap.version !== 1) throw new Error(`Versión de guardado incompatible: ${snap.version}`);
   const log = Object.assign(new EventLog(), snap.log);
+  // Normaliza estructuras añadidas después del primer snapshot.
+  log.semantic ??= { professions: {}, technologies: {}, loci: {} };
+  log.keyEpisodes ??= { promesa: [], traicion: [], descubrimiento: [] };
+  log.dailySummaries ??= [];
+  const relations: Relations = {};
+  for (const [id, r] of Object.entries(snap.relations ?? {})) {
+    relations[id] = normalizeRelation(r as Parameters<typeof normalizeRelation>[0]);
+  }
+  const human = snap.human;
+  human.stress ??= 0;
   return {
     seed: snap.seed,
     clock: new Clock(snap.clockT),
-    human: snap.human,
-    relations: snap.relations,
+    human,
+    relations,
     reputation: snap.reputation,
     econ: snap.econ,
     log,
@@ -306,10 +316,17 @@ function startAction(w: WorldState, action: ActionDef): void {
     const entry = eligible.sort((a, b) => a.wagePerHour - b.wagePerHour)[0];
     if (entry) {
       h.professionId = entry.id;
+      w.log.learnSemantic("professions", entry.id, entry.title);
       log(w, {
         category: "economic", type: "primer_empleo",
         description: `${h.name} ha empezado como ${entry.title}.`,
         emotionalCharge: 6,
+      });
+      log(w, {
+        category: "goal", type: "promesa",
+        description: `${h.name} jura en voz alta que no se quedará atascado en este puesto para siempre.`,
+        emotionalCharge: 8,
+        keyKind: "promesa",
       });
     } else {
       return; // no puede trabajar aún
@@ -337,6 +354,8 @@ function startAction(w: WorldState, action: ActionDef): void {
         afecto: positive ? 1.2 : -0.8,
         resentimiento: positive ? -0.5 : 2,
       });
+      // Evento de relación canónico: encuentro agradable o desairo.
+      applyRelationEvent(w.relations, npcId, positive ? "generosidad" : "insulto", 2);
       if (Math.abs((positive ? 1.5 : -1.5)) > 0) {
         // Solo registra memorias sociales con carga de vez en cuando.
         if (w.rng.chance(0.15)) {
@@ -346,6 +365,7 @@ function startAction(w: WorldState, action: ActionDef): void {
               ? `${h.name} ha pasado un buen rato con ${NPCS.find((n) => n.id === npcId)?.name}.`
               : `${h.name} ha discutido con ${NPCS.find((n) => n.id === npcId)?.name}.`,
             emotionalCharge: positive ? 12 : -12,
+            keyKind: positive ? undefined : "traicion",
             data: { npcId },
           });
         }
@@ -422,10 +442,12 @@ function finishAction(w: WorldState): void {
     addStudyHours(h.skills, target, (cur.endsAt - cur.startedAt) / 60 * (0.5 + curiosity));
     if (h.skills[target].studied && !h.announcedStudies.includes(target)) {
       h.announcedStudies.push(target);
+      w.log.learnSemantic("technologies", target, `estudio formal completado (nivel ${h.skills[target].level})`);
       log(w, {
         category: "skill", type: "estudio_completo",
         description: `${h.name} ha completado el estudio formal de ${target}.`,
         emotionalCharge: 12,
+        keyKind: "descubrimiento",
       });
     }
   }
@@ -512,13 +534,17 @@ function dailyUpkeep(w: WorldState): void {
   // Interés de la deuda.
   if (h.debt > 0) h.debt *= 1.001;
 
-  // Muerte: riesgo anual repartido por día (decisión #73).
+  // Muerte: riesgo anual repartido por día (decisión #73). Desde los 55,
+  // chequeo de mortalidad natural (fallo orgánico / paro cardíaco).
   const risk = annualDeathRisk(h.health, h.ageYears, h.baseAttributes.constitucion);
   if (w.rng.chance(risk / 365)) {
     h.alive = false;
+    const natural = h.ageYears >= 55;
     log(w, {
-      category: "death", type: "muerte",
-      description: `${h.name} ha muerto a los ${h.ageYears.toFixed(0)} años. Sin un medio de resurrección, también muere la deidad.`,
+      category: "death", type: natural ? "muerte_natural" : "muerte",
+      description: natural
+        ? `${h.name} ha muerto a los ${h.ageYears.toFixed(0)} años: un fallo orgánico en la noche. Sin Pergaminos de Resurrección o Transferencia de Alma, la deidad muere con él.`
+        : `${h.name} ha muerto a los ${h.ageYears.toFixed(0)} años. Sin un medio de resurrección, también muere la deidad.`,
       emotionalCharge: -100,
     });
     return;
@@ -574,6 +600,21 @@ export function step(w: WorldState, minutes: number): void {
     }
     decayEmotions(h.emotions, slice / 60);
     for (const a of h.personality.addictions) a.hoursSinceIndulgence += slice / 60;
+
+    // Estrés (CK3 stress engine) y transiciones emocionales.
+    const hours = slice / 60;
+    const criticalNeed = h.needs.hambre < 10 || h.needs.energia < 10;
+    if (criticalNeed) {
+      h.stress = Math.min(100, h.stress + 5 * hours);
+      h.health.salud = Math.max(0, h.health.salud - 1 * hours);
+    } else {
+      const relief = (h.baseAttributes.compostura / 100) * 2 + (h.currentAction?.id === "dormir" ? 1.5 : 0);
+      h.stress = Math.max(0, h.stress - relief * hours);
+    }
+    const impulses = emotionImpulses(h.emotions, h.baseAttributes.percepcion);
+    if (impulses.alegriaDrainPerHour > 0) addEmotion(h.emotions, "alegria", -impulses.alegriaDrainPerHour * hours);
+    if (impulses.desperate) h.stress = Math.min(100, h.stress + 2 * hours);
+
     w.clock.advance(slice);
     remaining -= slice;
 
@@ -581,17 +622,35 @@ export function step(w: WorldState, minutes: number): void {
     if (h.currentAction) {
       if (w.clock.t >= h.currentAction.endsAt) {
         finishAction(w);
+        continue;
+      }
+      // Regla de compromiso: abandona la acción solo si algo supera a la
+      // actual en +25 (o emergencia de necesidad crítica).
+      if (h.currentAction.id !== "esperar" && w.clock.t - h.currentAction.startedAt >= 10) {
+        const better = considerInterrupt({
+          human: h, clock: w.clock, relations: w.relations, econ: w.econ,
+          habitCounts: w.habitCounts, whisperBias: w.whisperBias, rng: w.rng,
+        }, h.currentAction.id);
+        if (better) {
+          log(w, {
+            category: "action", type: "interrupcion",
+            description: `${h.name} abandona lo que hacía: ${better.action.label.toLowerCase()} llama con fuerza.`,
+            emotionalCharge: -2,
+          });
+          h.currentAction = null;
+          startAction(w, better.action);
+        }
       }
       continue;
     }
 
-    // Evaluar colapso mental.
+    // Evaluar colapso mental (el estrés acumulado acerca el umbral).
     const mood = aggregateMood({
       emotions: h.emotions, averageNeed: averageNeed(h.needs),
       compostura: h.baseAttributes.compostura, voluntad: h.baseAttributes.voluntad,
       salud: h.health.salud,
     });
-    const threshold = breakdownThreshold(h.derived.resistenciaMental);
+    const threshold = breakdownThreshold(h.derived.resistenciaMental) - h.stress * 0.1;
     const newState = evaluateBreakdown(mood, h.emotions, threshold);
     if (newState !== "ninguno" && h.breakdown === "ninguno") {
       h.breakdown = newState;
@@ -660,12 +719,19 @@ export function summary(w: WorldState): Record<string, unknown> {
     profesion: findProfession(h.professionId)?.title ?? "ninguna",
     localizacion: findLocation(h.locationId).name,
     salud: h.health.salud.toFixed(0),
+    estres: h.stress.toFixed(0),
     condiciones: h.health.conditions.map((c) => `${c.description} (${c.severity.toFixed(0)})`),
     necesidades: { ...h.needs },
     emociones: Object.fromEntries(EMOTION_KEYS.filter((k) => Math.abs(h.emotions[k]) > 5).map((k) => [k, h.emotions[k].toFixed(0)])),
     skills: Object.fromEntries(Object.entries(h.skills).filter(([, s]) => s.level > 0 || s.studied).map(([k, s]) => [k, `nv${s.level}${s.studied ? " (estudiado)" : ""}`])),
     adicciones: h.personality.addictions.map((a) => `${a.tag} (${a.intensity.toFixed(0)})`),
-    metas: h.personality.goals.map((g) => `${g.kind} (prio ${g.priority})`),
+    metas: h.personality.goals.map((g) => `${g.kind} (prio ${g.priority}, ${g.horizon ?? "corto"})`),
+    relaciones_contrapuestas: Object.entries(w.relations).filter(([, r]) => r.sentimientosContrapuestos).map(([id]) => id),
+    episodios_clave: {
+      promesas: w.log.keyEpisodes.promesa.length,
+      traiciones: w.log.keyEpisodes.traicion.length,
+      descubrimientos: w.log.keyEpisodes.descubrimiento.length,
+    },
     susurros: w.deityWhisperHistory.length,
     eventos_totales: w.log.events.length,
     recuerdos: w.log.memories.length,
