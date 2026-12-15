@@ -14,6 +14,34 @@ avanzadas se integran sobre esta base (puertos ya preparados, ver abajo).
 
 ## Uso
 
+### Lanzador de un solo archivo (Linux)
+
+`godville` es un script autoextraíble con el motor embebido: no necesita el
+repositorio, solo Node.js ≥ 22.6. Copia ese único archivo a cualquier máquina
+Linux y ejecútalo:
+
+```bash
+./godville                     # abre la sesión interactiva del motor
+```
+
+Al abrirlo extrae el motor en `~/.local/share/godville-engine` (solo si cambió
+la versión embebida) y arranca la consola de la deidad. La partida se guarda en
+`~/.local/share/godville-engine/save.json` (o `$GODVILLE_SAVE`) y **al reabrir
+el mundo avanza el tiempo transcurrido** (20 min reales = 1 día de juego).
+
+Regenerarlo tras cambiar `src/`: `tools/build-launcher.sh`.
+
+### Consola interactiva
+
+```bash
+node src/interactive.ts        # o: npm run play
+```
+
+Comandos: `estado`, `tiempo <N[m|h|d]>`, `susurro <texto>` (máx. 30 caracteres),
+`cronica [N]`, `salvar`, `salir`.
+
+### Simulación por lotes
+
 ```bash
 npm test                          # 14 tests de humo
 npm run sim                       # 60 días con seed 42
@@ -27,13 +55,9 @@ Flags: `--days N` (días simulados), `--seed N` (misma semilla = misma crónica)
 ## Arquitectura
 
 ```
-src/core/       rng (mulberry32 determinista), time (20 min reales = 1 día),
-                events (log canónico + memoria episódica)
-src/human/      attributes, needs, emotions, personality, skills, health, human (agregado)
-src/world/      world (localizaciones + NPCs + relaciones 7 ejes), economy
-src/sim/        actions (catálogo declarativo), decision (scoring por utilidad),
-                simulation (step, startAction/finishAction, dailyUpkeep, catch-up, save/load)
-src/run.ts      CLI de demo y verificación
+godville        lanzador de un solo archivo (autoextraíble, Linux)
+src/            motor completo + interactive.ts (consola de la deidad)
+tools/          build-launcher.sh + template del lanzador
 test/           tests de humo (npm test)
 docs/           reference-mechanics.md (mapeo CK3/Godville/Sims/RimWorld/DF/Victoria 3/DREDGE)
                 engine-design.md (fórmulas y bases mecánicas)
