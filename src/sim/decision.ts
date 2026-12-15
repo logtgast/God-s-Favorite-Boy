@@ -1,0 +1,248 @@
+// Sistema de decisión por utilidad (The Sims + CK3 + Dwarf Fortress):
+// score = Σ satisfies[necesidad] × urgencia(necesidad)
+//       + Σ motivación × peso_motivación × urgencia_normalizada
+//       + boosts de traits − inhibiciones de traits
+//       − tensión ética (violar valores cuesta estrés)
+//       + objetivos + gustos + antojos de adicción + sesgo de rutina + ruido.
+// Las necesidades críticas dominan por diseño (curva exponencial).
+
+import type { HumanState } from "../human/human.ts";
+import { NEED_KEYS, needUrgency, averageNeed } from "../human/needs.ts";
+import type { NeedKey } from "../human/needs.ts";
+import { aggregateMood, EMOTION_KEYS } from "../human/emotions.ts";
+import { ethicalTension } from "../human/personality.ts";
+import type { Tag } from "../human/personality.ts";
+import { Rng } from "../core/rng.ts";
+import { findLocation } from "../world/world.ts";
+import type { LocationDef } from "../world/world.ts";
+import { ALL_ACTIONS } from "./actions.ts";
+import type { ActionDef, ServiceKind } from "./actions.ts";
+import { findProfession, professionEligible } from "../human/skills.ts";
+import { Clock, MINUTES_PER_DAY } from "../core/time.ts";
+
+export interface ActionScore {
+  action: ActionDef;
+  score: number;
+  breakdown: Record<string, number>;
+}
+
+export interface DecisionContext {
+  human: HumanState;
+  clock: Clock;
+  relations: Record<string, unknown>;
+  econ: { prices: Record<string, number> };
+  /** Sesgos aprendidos: contador de veces que se ha elegido cada acción. */
+  habitCounts: Record<string, number>;
+  /** Influencia del último susurro divino -1..1 por acción, o null. */
+  whisperBias: Record<string, number> | null;
+  rng: Rng;
+}
+
+function locationAllows(loc: LocationDef, action: ActionDef): boolean {
+  if (action.locations) return action.locations.includes(loc.id);
+  if (!action.services || action.services.length === 0) return true;
+  return action.services.every((s) => loc.services.includes(s as ServiceKind));
+}
+
+function likeBonus(human: HumanState, action: ActionDef): number {
+  let bonus = 0;
+  for (const tag of action.tags ?? []) {
+    const v = human.personality.likes[tag as Tag];
+    if (v !== undefined) bonus += v * 0.06;
+  }
+  return bonus;
+}
+
+function addictionCraving(human: HumanState, action: ActionDef): number {
+  let craving = 0;
+  for (const add of human.personality.addictions) {
+    if (!(action.tags ?? []).includes(add.tag)) continue;
+    // Antojo crece con las horas sin consumir y con la intensidad.
+    craving += (add.intensity / 100) * Math.min(30, add.hoursSinceIndulgence * 0.25);
+  }
+  return craving;
+}
+
+function goalBonus(human: HumanState, action: ActionDef): number {
+  if (!action.goalKind) return 0;
+  let bonus = 0;
+  for (const g of human.personality.goals) {
+    if (g.kind === action.goalKind) bonus += (g.priority / 100) * 25;
+  }
+  return bonus;
+}
+
+function phobiaPenalty(human: HumanState, action: ActionDef): number {
+  let penalty = 0;
+  for (const ph of human.personality.phobias) {
+    if (!(action.tags ?? []).includes(ph.tag)) continue;
+    penalty += (ph.intensity / 100) * 40;
+  }
+  return penalty;
+}
+
+export function isActionAvailable(
+  human: HumanState,
+  action: ActionDef,
+  loc: LocationDef,
+  clock: Clock,
+): { ok: boolean; reason?: string } {
+  if (!locationAllows(loc, action)) return { ok: false, reason: "lugar" };
+  if (action.id.startsWith("viajar_") && action.id === `viajar_${loc.id}`) {
+    return { ok: false, reason: "ya está aquí" };
+  }
+  if (!action.nightOk && Clock.isNight(clock.hourOfDay)) return { ok: false, reason: "noche" };
+  if (action.cost && human.money < action.cost && !(action.freeAt ?? []).includes(loc.id)) {
+    const creditOk = !action.noCredit && action.cost <= human.money + 30 && human.debt < 50;
+    if (!creditOk) return { ok: false, reason: "dinero" };
+  }
+  if (action.requiresProfession) {
+    if (human.professionId) {
+      const prof = findProfession(human.professionId);
+      if (!prof || !professionEligible(prof, human.skills, human.baseAttributes as unknown as Record<string, number>)) {
+        return { ok: false, reason: "requisitos" };
+      }
+    }
+    // Sin profesión aún: el puesto de entrada se asigna al iniciar la acción.
+  }
+  if (action.id === "dormir" && human.needs.energia > 90) {
+    return { ok: false, reason: "descansado" };
+  }
+  if (action.id === "comer" && human.needs.hambre > 92) {
+    return { ok: false, reason: "saciado" };
+  }
+  if (action.requiresSkill) {
+    if (human.skills[action.requiresSkill.key].level < action.requiresSkill.level) {
+      return { ok: false, reason: "skill" };
+    }
+  }
+  return { ok: true };
+}
+
+export function scoreAction(ctx: DecisionContext, action: ActionDef): ActionScore {
+  const h = ctx.human;
+  const breakdown: Record<string, number> = {};
+
+  // 1. Necesidades que satisface (dominante).
+  let needScore = 0;
+  for (const key of NEED_KEYS) {
+    const restore = action.restores[key];
+    if (!restore) continue;
+    const urgency = needUrgency(h.needs[key]);
+    needScore += (restore / 20) * urgency;
+  }
+  breakdown.necesidades = needScore;
+
+  // 2. Motivaciones.
+  const avgUrg = (100 - averageNeed(h.needs)) / 100;
+  let motScore = 0;
+  for (const [k, w] of Object.entries(action.motivations)) {
+    const m = h.personality.motivations[k as keyof typeof h.personality.motivations] ?? 30;
+    motScore += (m / 100) * (w ?? 0) * 40;
+  }
+  motScore *= 0.6 + 0.4 * (1 - avgUrg); // las motivaciones pesan más cuando las necesidades están cubiertas
+  breakdown.motivaciones = motScore;
+
+  // 3. Traits.
+  let traitScore = 0;
+  for (const [k, w] of Object.entries(action.traitBoost ?? {})) {
+    traitScore += ((h.personality.traits[k as keyof typeof h.personality.traits] ?? 50) / 100) * (w ?? 0) * 18;
+  }
+  for (const [k, w] of Object.entries(action.traitInhibit ?? {})) {
+    traitScore -= ((h.personality.traits[k as keyof typeof h.personality.traits] ?? 50) / 100) * (w ?? 0) * 18;
+  }
+  breakdown.traits = traitScore;
+
+  // 4. Tensión ética (CK3 stress): coste de actuar contra los propios valores.
+  const tension = ethicalTension(h.personality, action.ethics);
+  breakdown.tension_etica = -tension;
+
+  // 5. Estado emocional y ánimo.
+  const mood = aggregateMood({
+    emotions: h.emotions, averageNeed: averageNeed(h.needs),
+    compostura: h.baseAttributes.compostura, voluntad: h.baseAttributes.voluntad,
+    salud: h.health.salud,
+  });
+  let moodScore = 0;
+  // Aburrido => busca ocio/apuestas/paseos. Motivado => estudia/trabaja/entrena.
+  if (h.emotions.aburrimiento > 15) {
+    if ((action.tags ?? []).some((t) => t === "apuestas" || t === "juegos_de_mesa") || action.id === "pasear") moodScore += h.emotions.aburrimiento * 0.3;
+  }
+  if (h.emotions.motivacion > 15 && (action.id === "estudiar" || action.id === "entrenar_combate" || action.id === "trabajar")) {
+    moodScore += h.emotions.motivacion * 0.25;
+  }
+  if (h.emotions.estres > 20 && action.restores.confort) moodScore += h.emotions.estres * 0.2;
+  // Colapso mental: conducta alterada (RimWorld break).
+  if (h.breakdown === "apatico") moodScore -= 10;
+  if (h.breakdown === "iracundo" && action.id === "beber") moodScore += 15;
+  if (h.breakdown === "ansioso" && action.id === "rezar") moodScore += 12;
+  breakdown.animo = moodScore;
+
+  // 6. Gustos, fobias, adicciones, objetivos.
+  breakdown.gustos = likeBonus(h, action);
+  breakdown.fobias = -phobiaPenalty(h, action);
+  breakdown.antojo = addictionCraving(h, action);
+  breakdown.objetivos = goalBonus(h, action);
+
+  // 6b. Presión económica: el dinero funciona como necesidad virtual. La
+  // urgencia financiera escala con lo vacía que está la bolsa y la deuda,
+  // ponderada por el salario del puesto (trabajar "satisface" esa urgencia).
+  let moneyPressure = 0;
+  if (action.wagePerHour) {
+    const finUrg = Math.max(0, Math.min(200, (25 - h.money) * 6 + h.debt * 2));
+    moneyPressure = Math.min(170, finUrg * (0.6 + action.wagePerHour));
+  }
+  breakdown.presion_economica = moneyPressure;
+
+  // 7. Rutina/hábito (DF: las rutinas estabilizan el día).
+  const habitCount = ctx.habitCounts[action.id] ?? 0;
+  const hour = ctx.clock.hourOfDay;
+  let habit = 0;
+  if (action.id === "dormir" && (hour >= 22 || hour < 5)) habit += 30;
+  if (action.id === "comer" && (hour >= 7 && hour < 9 || hour >= 13 && hour < 15 || hour >= 20 && hour < 22)) habit += 20;
+  // Deber laboral: con oficio, el día laborable empuja con fuerza (prioridad de
+  // trabajo estilo RimWorld), matizada por la diligencia del personaje.
+  if (action.id === "trabajar" && hour >= 8 && hour < 18 && h.professionId) {
+    habit += 20 + (h.personality.traits.diligencia / 100) * 16;
+  }
+  if (action.id === "trabajar" && (Clock.isNight(hour))) habit -= 25;
+  habit += Math.min(8, habitCount * 0.15);
+  breakdown.habito = habit;
+
+  // 8. Susurro divino pendiente (influencia, nunca control).
+  if (ctx.whisperBias && ctx.whisperBias[action.id]) {
+    breakdown.susurro = ctx.whisperBias[action.id] * 22;
+  }
+
+  // 9. Ruido para conducta emergente.
+  const noise = ctx.rng.gauss(0, 6);
+  breakdown.ruido = noise;
+
+  const total = needScore + motScore + traitScore - tension + moodScore
+    + breakdown.gustos + breakdown.fobias + breakdown.antojo
+    + breakdown.objetivos + moneyPressure + habit + (breakdown.susurro ?? 0) + noise;
+
+  return { action, score: total, breakdown };
+}
+
+export function decideNextAction(ctx: DecisionContext): ActionScore | null {
+  const loc = findLocation(ctx.human.locationId);
+  const candidates: ActionScore[] = [];
+  for (const action of ALL_ACTIONS) {
+    const avail = isActionAvailable(ctx.human, action, loc, ctx.clock);
+    if (!avail.ok) continue;
+    candidates.push(scoreAction(ctx, action));
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  // Con baja probabilidad elige la 2ª o 3ª opción: espontaneidad emergente.
+  if (candidates.length > 2 && ctx.rng.chance(0.08)) {
+    const idx = ctx.rng.int(1, Math.min(2, candidates.length - 1));
+    return candidates[idx];
+  }
+  return candidates[0];
+}
+
+export function actionDuration(rng: Rng, action: ActionDef): number {
+  return Math.floor(rng.range(action.minMinutes, action.maxMinutes));
+}

@@ -1,0 +1,15 @@
+{
+  "name": "godville-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Motor del humano: simulador de rol textual estilo Godville evolucionado (prototipo base).",
+  "type": "module",
+  "scripts": {
+    "start": "node src/run.ts",
+    "sim": "node src/run.ts --days 60 --seed 42",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "engines": {
+    "node": ">=22.6"
+  }
+}
