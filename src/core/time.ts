@@ -1,69 +1,50 @@
-// Reloj del mundo. Escala confirmada: 20 minutos reales = 1 día de juego.
-// El reloj corre en MINUTOS DE JUEGO (unit = game-minute, 1440 por día).
-// La simulación headless avanza en minutos de juego directamente; el catch-up
-// convierte tiempo real ausente en minutos de juego con la misma escala.
+// Reloj del mundo: 20 minutos REALES = 1 día de juego (escala canónica).
+// El tiempo interno es "minuto de juego" (0..∞); el día son 1440 minutos.
 
-export const MINUTES_PER_HOUR = 60;
-export const HOURS_PER_DAY = 24;
-export const MINUTES_PER_DAY = MINUTES_PER_HOUR * HOURS_PER_DAY; // 1440
+export const MINUTES_PER_DAY = 1440;
 export const REAL_MINUTES_PER_GAME_DAY = 20;
-export const REAL_MS_PER_GAME_MINUTE = (REAL_MINUTES_PER_GAME_DAY * 60_000) / MINUTES_PER_DAY;
-
-export interface ClockState {
-  /** Minutos de juego totales transcurridos desde el inicio de la partida. */
-  t: number;
-}
 
 export class Clock {
-  /** Minutos de juego absolutos. */
-  t: number;
+  /** Minuto de juego absoluto. */
+  t = 0;
 
-  constructor(t = 0) {
-    this.t = t;
+  advance(minutes: number): void {
+    this.t += Math.max(0, Math.round(minutes));
   }
 
   get day(): number {
-    return Math.floor(this.t / MINUTES_PER_DAY); // día 0 = primer día
-  }
-
-  get minuteOfDay(): number {
-    return Math.floor(this.t % MINUTES_PER_DAY);
+    return Math.floor(this.t / MINUTES_PER_DAY);
   }
 
   get hourOfDay(): number {
-    return Math.floor(this.minuteOfDay / MINUTES_PER_HOUR);
+    return Math.floor((this.t % MINUTES_PER_DAY) / 60);
   }
 
-  get hourFraction(): number {
-    return (this.t % MINUTES_PER_DAY) / MINUTES_PER_DAY;
+  get minuteOfDay(): number {
+    return this.t % 60;
   }
 
-  advance(minutes: number): void {
-    this.t += minutes;
-  }
-
-  /** Minutos de juego que equivalen a `realMs` de ausencia del proceso. */
+  /** Minutos de juego que corresponden a un lapso real en ms. */
   static gameMinutesForRealMs(realMs: number): number {
-    return Math.floor(realMs / REAL_MS_PER_GAME_MINUTE);
+    return Math.floor((realMs / 60_000 / REAL_MINUTES_PER_GAME_DAY) * MINUTES_PER_DAY);
   }
 
-  /** Fracción 0..1 del día; 0 = medianoche. */
   static isNight(hourOfDay: number): boolean {
     return hourOfDay < 6 || hourOfDay >= 22;
   }
-
-  toState(): ClockState {
-    return { t: this.t };
-  }
-
-  static fromState(s: ClockState): Clock {
-    return new Clock(s.t);
-  }
 }
 
+const MONTHS = ["primavera temprana", "primavera", "finales de primavera", "verano temprano", "pleno verano", "finales del verano", "otoño temprano", "otoño", "finales del otoño", "invierno temprano", "pleno invierno", "finales del invierno"];
+
 export function formatGameDate(t: number): string {
-  const c = new Clock(t);
-  const hh = String(c.hourOfDay).padStart(2, "0");
-  const mm = String(c.minuteOfDay % MINUTES_PER_HOUR).padStart(2, "0");
-  return `Día ${c.day + 1} · ${hh}:${mm}`;
+  const day = Math.floor(t / MINUTES_PER_DAY);
+  const hour = Math.floor((t % MINUTES_PER_DAY) / 60);
+  const minute = t % 60;
+  const hh = String(hour).padStart(2, "0");
+  const mm = String(minute).padStart(2, "0");
+  return `Día ${day + 1}, ${hh}:${mm}`;
+}
+
+export function seasonOf(day: number): string {
+  return MONTHS[Math.floor(day / 30) % 12];
 }

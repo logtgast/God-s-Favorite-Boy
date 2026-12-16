@@ -1,155 +1,129 @@
-// Estado agregado del humano. Todo el estado es plano y serializable a JSON
-// (decisión de arquitectura: save/load sin lógica, catch-up determinista).
+// Ensamblaje del humano: estado completo + vínculo con la deidad.
 
-import { computeDerived, physicalPrimeFactor } from "./attributes.ts";
-import type { BaseAttributes, DerivedAttributes } from "./attributes.ts";
-import { createNeeds, decayNeeds } from "./needs.ts";
-import type { Needs } from "./needs.ts";
-import { createEmotions } from "./emotions.ts";
-import type { Emotions } from "./emotions.ts";
-import type { Personality } from "./personality.ts";
-import { createSkills } from "./skills.ts";
-import type { Skills } from "./skills.ts";
-import type { HealthState } from "./health.ts";
+import type { Rng } from "../core/rng.ts";
+import { createAttributes, computeDerived, effectiveAttributes, type Attributes, type DerivedAttributes } from "./attributes.ts";
+import { createNeeds, type Needs } from "./needs.ts";
+import { createEmotions, type Emotions } from "./emotions.ts";
+import { createPersonality, type Personality } from "./personality.ts";
+import { createGoals, type Goal } from "./goals.ts";
+import { createSkills, startingMoney, type SkillsT } from "./skills.ts";
+import { createHealth, type HealthState } from "./health.ts";
+
+export interface DeityBond {
+  /** -100..100 — caerle bien es el juego. */
+  trust: number;
+  /** 0..100 */
+  devotion: number;
+  /** Lo que el humano cree que quieres de él (evoluciona en etapas). */
+  perceivedIntent: string;
+  /** Límite canónico de caracteres del susurro. */
+  whisperCharLimit: number;
+  pendingWhisper: { text: string; receivedAt: number } | null;
+}
+
+export interface CurrentAction {
+  id: string;
+  label: string;
+  startedAt: number;
+  endsAt: number;
+}
 
 export interface HumanState {
   id: string;
   name: string;
-
-  /** Minuto de juego del nacimiento (para edad exacta). */
   bornAt: number;
-  /** Minuto de juego actual lo mantiene el Clock de la simulación. */
+  ageYears: number;
 
-  ageYears: number; // recalculado
-  baseAttributes: BaseAttributes;
+  baseAttributes: Attributes;
+  effective: Attributes;
   derived: DerivedAttributes;
 
   needs: Needs;
   emotions: Emotions;
   personality: Personality;
+  goals: Goal[];
   skills: SkillsT;
   health: HealthState;
 
-  /** Económico. */
   money: number;
   debt: number;
   professionId: string | null;
 
-  /** Ubicación actual. */
   locationId: string;
   homeLocationId: string;
+  locationSince: number;
+  lastWildVisit: number;
+  /** Última vez que exploró cada localización (la novedad se agota). */
+  exploredAt: Record<string, number>;
 
-  /** Estado alterado activo (RimWorld break). */
-  breakdown: string; // BreakdownState
-  breakdownUntil: number; // minuto de juego
+  stress: number;
+  breakdown: string;
+  breakdownUntil: number;
 
-  /** Vínculo con la deidad (stub para la IA futura). */
   deity: DeityBond;
-
-  /** Estudios completados ya anunciados en el log (evita duplicados). */
-  announcedStudies: string[];
-
-  /** Acción en curso. */
-  currentAction: { id: string; startedAt: number; endsAt: number } | null;
-
+  currentAction: CurrentAction | null;
+  /** Acción interrumpida por emergencia: se retoma al acabar la emergencia. */
+  resumeAction: CurrentAction | null;
   alive: boolean;
-}
-
-export interface DeityBond {
-  /** Confianza en la presencia divina -100..100. */
-  trust: number;
-  /** Lo que el humano cree que la deidad quiere (decisión #47): texto libre. */
-  perceivedIntent: string;
-  /** Canal de susurros: límite de caracteres actual (30 al inicio). */
-  whisperCharLimit: number;
-  /** Recepción actual de un susurro pendiente de interpretar. */
-  pendingWhisper: { text: string; receivedAt: number } | null;
-  /** Devoción personal 0..100. */
-  devotion: number;
-}
-
-export function createDeityBond(): DeityBond {
-  return {
-    trust: -10,
-    perceivedIntent: "No sé qué es esta voz ni qué quiere de mí.",
-    whisperCharLimit: 30,
-    pendingWhisper: null,
-    devotion: 5,
-  };
+  deathCause: string | null;
 }
 
 export interface HumanCreationOptions {
-  name: string;
+  name?: string;
   bornAt?: number;
-  attributes?: Partial<BaseAttributes>;
-  geneticLifespan?: number;
-  homeLocationId?: string;
+  attributes?: Partial<Attributes>;
+  personality?: { traits?: Record<string, number>; values?: Record<string, number> };
 }
 
-export function createHuman(opts: HumanCreationOptions): HumanState {
-  const defaults: BaseAttributes = {
-    fuerza: 45, vigor: 50, agilidad: 50, destreza: 48, constitucion: 50,
-    wit: 52, compostura: 48, memoria: 50, concentracion: 46, inteligencia: 50,
-    percepcion: 50, voluntad: 47, disciplina: 44,
-    carisma: 50, encanto: 49, sociabilidad: 52,
-    libido: 55,
-  };
-  const attrs = { ...defaults, ...opts.attributes };
-  const bornAt = opts.bornAt ?? 0;
-  const age = 15; // decisión: siempre se comienza a los 15
-  const derived = computeDerived(attrs, age);
-  return {
-    id: "human",
-    name: opts.name,
-    bornAt,
-    ageYears: age,
-    baseAttributes: attrs,
-    derived,
-    needs: createNeeds(),
+export function createHuman(rng: Rng, opts: HumanCreationOptions = {}): HumanState {
+  const baseAttributes = createAttributes(rng, opts.attributes);
+  const needs = createNeeds();
+  const human: HumanState = {
+    id: "humano",
+    name: opts.name ?? "Aldric",
+    bornAt: opts.bornAt ?? 0,
+    ageYears: 0,
+    baseAttributes,
+    effective: { ...baseAttributes },
+    derived: computeDerived(baseAttributes, needs.salud),
+    needs,
     emotions: createEmotions(),
-    personality: { traits: {} as never, values: {} as never, motivations: {} as never, likes: {}, addictions: [], phobias: [], goals: [] }, // lo rellena el generador
+    personality: createPersonality(rng, opts.personality),
+    goals: createGoals(rng),
     skills: createSkills(),
-    health: { salud: 90, conditions: [], geneticLifespan: opts.geneticLifespan ?? 66 },
-    money: 12,
+    health: createHealth(),
+    money: startingMoney(rng),
     debt: 0,
     professionId: null,
-    locationId: opts.homeLocationId ?? "castillo_zeal",
-    homeLocationId: opts.homeLocationId ?? "castillo_zeal",
+    locationId: "cuartos_servicio",
+    homeLocationId: "cuartos_servicio",
+    locationSince: opts.bornAt ?? 0,
+    lastWildVisit: 0,
+    exploredAt: {},
+    stress: 0,
     breakdown: "ninguno",
     breakdownUntil: 0,
-    deity: createDeityBond(),
-    announcedStudies: [],
+    deity: {
+      trust: 0,
+      devotion: 0,
+      perceivedIntent: "No sé qué es esta voz ni qué quiere de mí.",
+      whisperCharLimit: 30,
+      pendingWhisper: null,
+    },
     currentAction: null,
+    resumeAction: null,
     alive: true,
+    deathCause: null,
   };
+  human.effective = effectiveAttributes(baseAttributes, human.ageYears);
+  human.derived = computeDerived(human.effective, needs.salud);
+  return human;
 }
 
-/** Actualiza edad y derivados; debe llamarse al menos una vez por día simulado. */
-export function refreshHuman(h: HumanState, nowT: number): void {
-  const years = (nowT - h.bornAt) / (1440 * 365);
-  h.ageYears = 15 + Math.max(0, years);
-  h.derived = computeDerived(h.baseAttributes, h.ageYears);
+/** Recalcula edad y atributos efectivos (se llama en el tick de día). */
+export function ageOneDay(h: HumanState, clockT: number): boolean {
+  h.ageYears = (clockT - h.bornAt) / (1440 * 360);
+  h.effective = effectiveAttributes(h.baseAttributes, h.ageYears);
+  h.derived = computeDerived(h.effective, h.needs.salud);
+  return true;
 }
-
-export function physicalDecayMultiplier(h: HumanState): number {
-  return physicalPrimeFactor(h.ageYears);
-}
-
-/** Conveniencia para decay de necesidades con modificadores de condición. */
-export function tickNeeds(h: HumanState, hours: number): void {
-  const multipliers: Partial<Record<keyof Needs, number>> = {};
-  let penalty = 0;
-  for (const c of h.health.conditions) penalty += c.needPenalty;
-  if (penalty > 0) {
-    multipliers.hambre = 1 + penalty;
-    multipliers.energia = 1 + penalty;
-  }
-  if (h.breakdown !== "ninguno") {
-    multipliers.social = 1.5;
-    multipliers.ocio = 1.4;
-  }
-  decayNeeds(h.needs, hours, multipliers);
-}
-
-// Re-export para uso del simulador.
-export type { Skills };

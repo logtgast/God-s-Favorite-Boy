@@ -1,89 +1,83 @@
-# Bases mecánicas del motor del humano
+# Diseño del motor — God's Favorite Boy
 
-Documento de diseño operativo: qué fórmulas gobiernan la simulación y por qué.
-Referencias de diseño mapeadas en `docs/reference-mechanics.md`.
+Documento vivo del motor mecánico. Referentes aplicados: **Godville** (autonomía
+del avatar, reacción a órdenes, muerte/transferencia), **Crusader Kings 3**
+(traits con intensidad, stress engine, decisiones por pesos, relaciones
+multidimensionales), **The Sims / RimWorld / Dwarf Fortress** (needs engine
+decreciente, acciones reactivas, supervivencia).
 
-## 1. Tiempo (Godville)
+## 1. Bucle de simulación
 
-- **20 minutos reales = 1 día de juego** (`REAL_MS_PER_GAME_MINUTE` en `src/core/time.ts`).
-- Reloj en **minutos de juego** (entero). 1440 min = 1 día; `day`, `hourOfDay`, `minuteOfDay` derivados.
-- **Catch-up**: al reabrir, `catchUp(world, realMs)` convierte ausencia real en minutos de juego y ejecuta `step` en slices; el mundo no se detiene nunca. La crónica sirve de guía de "qué pasó mientras no estabas".
+`step(world, minutes)` avanza en trozos ≤60 min:
 
-## 2. Determinismo (Dwarf Fortress)
+1. `tickNeeds` — degradación por hora + interacciones (críticos drenan salud y suben estrés).
+2. Restauración por hora de la acción en curso.
+3. Emociones: decaimiento + transiciones del spec §3.4.
+4. Reloj (20 min reales = 1 día de juego).
+5. Reacciones pendientes de la conversación (retraso 4-25 min).
+6. Ambiente: un tick por hora cruzada; el mundo vive solo.
+7. Acción: ¿termina? ¿se interrumpe? Las emergencias (9999) interrumpen siempre
+   excepto a otra emergencia biológica; lo interrumpido se retoma (`resumeAction`)
+   y el trabajo se liquida prorrateado aunque se interrumpa.
+8. Utility AI elige la siguiente acción.
 
-- RNG **mulberry32** con semilla (`src/core/rng.ts`): misma semilla → misma crónica completa (test 6).
-- Al restaurar un snapshot se re-siembra con `seed ^ clockT`: determinista por estado, no por secuencia global.
+## 2. Utility AI (factores y calibración)
 
-## 3. Necesidades (The Sims)
+| Factor | Detalle |
+|---|---|
+| Necesidades | restauración × urgencia exponencial (dispara solo en déficit>55) × peso (biológicas 1.0, psicológicas 0.4-0.55) |
+| Personalidad | traitBoost − traitInhibit (×18) |
+| Metas | bono por horizonte (§5.2) |
+| Motivaciones | puente traits → motivaciones latentes |
+| Ética / fobias | tensión ética y penalización de fobias |
+| Ánimo | emociones agregadas + breakdowns (impulsividad iracunda, apatía) |
+| Presión económica | finUrg = (25−dinero)×8 + deuda×4, cap 420; empuja viajar a sitios con trabajo |
+| Rutina | comer en horas, dormir de noche, **trabajar 08-18** (×diligencia), asueto semanal (cada 7º día: excursión +130, trabajo −60) |
+| Susurro | sesgo de la deidad ×22 (influencia, nunca control) |
+| Inquietud | horas sin pisar naturaleza pura ×curiosidad; damp por deuda |
+| Novedad | `explorar_aqui` al llegar a salvaje (km≥3, naturaleza pura), se agota al explorarlo (96 h de regeneración) |
+| Retorno | nadie se va en <5 h de llegar al salvaje |
+| Ruido | gaussiano (espontaneidad emergente) |
 
-8 necesidades 0..100 (`hambre, sed, energia, higiene, social, ocio, libido, confort`).
+Emergencia: la necesidad crítica dicta su `accionRequerida` con score 9999.
 
-- Decay por hora definido por necesidad; multiplicadores (enfermedad, edad, acción en curso).
-- **Urgencia aplanada**: `urg(d) = d * (1 + (d/100)² * 2.2)` donde `d = 100 - valor`.
-  - Lineal en la zona cómoda, cuadrática en crisis. Evita el patológico "solo bebe en agonía" que producía la exponencial.
-- **Dinero como necesidad virtual**: `finUrg = clamp((25 - money) * 6 + debt * 2, 0, 200)`; trabajar "satisface" con `pressure = min(170, finUrg * (0.6 + wage))`.
+## 3. Balance verificado (90 días × 5 semillas)
 
-## 4. Emociones y ánimo (RimWorld)
+- 5/5 sobreviven; todos consiguen oficio (mozo) y skills nivel 2-4.
+- Reparto del día: dormir ~35%, trabajar ~15%, social ~13%, comer/beber ~12%,
+  ocio ~10%, exploración ~1 día de cada 4-5 (excursiones al salvaje en asuetos).
+- Dinero positivo sostenido (2-13 monedas a los 90 días), deuda 0 tras la inicial.
+- 4-11 descubrimientos por corrida, 60-90 relaciones tejidas, 3-8 primeros
+  descubrimientos "PRIMERA VEZ" archivados como episodios clave.
 
-- 10 emociones como **moodlets con decay exponencial** por half-life (6–16 h).
-- Convención: magnitud positiva 0..100; las de valencia negativa se restan en el agregado.
-- `aggregateMood` = emociones (55%) + necesidades (65% × desviación de 55) + salud (40% × desviación de 70), amortiguado por entereza `(compostura + voluntad)/2`.
-- **Colapso mental** si mood < umbral (`-55 + resistencia*0.25`): apático / ansioso / iracundo según emoción dominante.
+## 4. Conversación (creencia en 7 etapas)
 
-## 5. Personalidad y decisión (CK3 + utilidad multi-factor)
+`inicio → escucha → temor → ordenes → cuidado → guia → fe`
 
-`scoreAction` suma 9 factores ponderados:
+- Tonos: burla / consuelo / orden / pregunta / misterio (normalización de
+  acentos; el consuelo sube confianza, la burla la hunde).
+- Apertura = trust×0.5 + devoción×0.3 − estrés×0.2 + ánimo×0.15 − desconfianza×0.2.
+- <−10: no oye nada (pensamiento interno); con vínculo: reacción escrita y,
+  cuando cambia la etapa, anuncio en la crónica.
+- Reacción diferida 4-25 min (el humano no responde al instante: piensa).
 
-1. Satisfacción de necesidades: Σ `satisfies[n] × urg(n)` — dominante.
-2. Motivaciones (1..100) por tipo de acción.
-3. Traits (diligencia, curiosidad, templanza…).
-4. Tensión ética (valores violados penalizan).
-5. Ánimo (mood bajo reduce acciones exigentes).
-6. Gustos / fobias / antojos / metas activas.
-7. Presión económica (finUrg).
-8. Hábito: repetir una acción reciente tiene coste/beneficio (rutinas emergentes).
-9. Sesgo de susurro + ruido gaussiano.
+## 5. Offline (event-sourcing por bloques)
 
-- **Deber laboral**: hábito +20 + diligencia×16 en horario 8–18 h con profesión.
-- **Espontaneidad 8%**: elige la 2ª/3ª opción — variabilidad emergente sin romper el determinismo (el 8% viene del RNG con semilla).
-- Viajes como acciones (`viajar_<loc>`): heredan urgencia de lo que resuelven en destino.
+`catchUpMinutes` reconstruye la ausencia en bloques de 4 h: noche = dormir
+(directo, sin decisiones si no hay emergencias), día/tarde = rutinas del
+Utility AI; dados de incidentes por bloque (fiebre 3%, apuestas descontroladas,
+cruces sociales 5%). Todo queda en la crónica consultable.
 
-## 6. Habilidades y estudio (regla canónica #21)
+## 6. Mortalidad (spec §9.2)
 
-- 14 skills, XP por uso/entrenamiento; **sin estudio el ritmo cae a x1/3**.
-- **El nivel 3+ exige estudio formal**: 40 h acumuladas por nivel marcan `studied`.
-- Multiplicadores: aptitud del atributo rector, capacidad de aprendizaje, edad (`ageFactor`: 1.0 hasta 30).
+`P = ((edad−50)^2.2)/10000 × (2.0 − CON/100) × mod_condiciones`, chequeo diario
+desde los 55. Verificado: 8/8 ancianos de 62-73 años mueren en ≤400 días;
+nadie muere antes de 55 por esta vía.
 
-## 7. Salud y muerte (CK3)
+## 7. Interfaces reservadas para la IA (fase 2)
 
-- Barra de salud + condiciones con severidad y progresión por hora (reposo cura).
-- Enfermedad diaria probabilística (higiene, edad).
-- **Muerte anual**: `risk = 0.0012 + 0.0035·(años_pasados_del_prime_genético/12)^1.8`, ajustada por salud, carga de condiciones y constitución. Muerte del humano = muerte de la deidad (salvo habilidades futuras).
-
-## 8. Economía
-
-- Precios por servicio; `pay` con **crédito de emergencia ≤30 y solo si deuda < 50** (si no, la acción falla).
-- `comer` gratis en cuartos del castillo (`freeAt`); `comer_bien` es lujo (`noCredit: true`).
-- Salarios de entrada: mozo 0.35, apaniguado 0.5, escribano aprendiz… (por hora de juego).
-- Interés diario sobre deuda. Balance verificado: deuda 265 → 19.7 en 60 días con comer-gratis + lujo-sin-crédito.
-
-## 9. Deidad y susurros (fase 1)
-
-- **Susurros de 30 caracteres**, sin límite de cantidad. Historial en `deityWhisperHistory`.
-- Palabras clave → **sesgo de decisión** (bias en el scoring de acciones correspondientes).
-- `DeityBond`: `trust`, `perceivedIntent` (lo que el humano cree que la deidad quiere — stat clave), `devotion` (decae con el upkeep diario).
-- **Puerto de IA** (fase 2): reemplazar el keyword-map de `sendWhisper` por interpretación LLM, y el resumen mecánico de `EpisodicMemory.consolidate` por consolidación con modelo. El EventLog ya guarda carga emocional por evento para eso.
-
-## 10. Ciclo de paso (`step`)
-
-Slices ≤ 60 min:
-1. Decay de necesidades + restauración de la acción en curso.
-2. Decay de emociones.
-3. Fin de acción → efectos (`finishAction`: pagar/cobrar, viajes, resaca, apuestas, estudio, adicciones).
-4. Colapso mental posible.
-5. Nueva decisión (`decideNextAction`) → `startAction` (paga, asigna primer empleo si no hay profesión, sociales con NPCs del lugar).
-6. Al cambiar de día: `dailyUpkeep` (salud, enfermedad, interés, riesgo de muerte, adicciones, consolidación de recuerdos, devoción).
-
-## Estado actual verificado (seed 42, 90 días)
-
-Vive, come/bebe/duerme con necesidades estables, se mueve por 8 localizaciones, socializa, estudia, consigue oficio, apuesta y desarrolla adicciones, enferma ocasionalmente, obedece susurros con sesgo, catch-up y save/load correctos. 14/14 tests de humo en verde (`npm test`).
+- `EVENTS[].mode: "emergent" | "scripted"` — la IA narrará los emergentes.
+- `log.getRelevantContext(queryType, t, charsLimit=12000)` — contexto listo
+  para un LLM local con budget de caracteres.
+- `pendingReactions` — la reacción de conversación puede ser generada por IA.
+- El humano nunca llama a un modelo: sigue siendo 100% determinista.

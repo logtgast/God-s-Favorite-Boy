@@ -1,30 +1,24 @@
-// Emociones como moodlets con decay exponencial (RimWorld) + ánimo agregado +
-// umbral de colapso mental dependiente de compostura/voluntad.
+// Estados emocionales dinámicos (spec §3.4) con reglas de transición.
+
+import { clamp } from "../core/rng.ts";
 
 export type EmotionKey =
-  | "alegria"
-  | "miedo"
-  | "ira"
-  | "tristeza"
-  | "estres"
-  | "frustracion"
-  | "ansiedad"
-  | "motivacion"
-  | "aburrimiento"
-  | "verguenza";
-
-export type Emotions = Record<EmotionKey, number>; // -100..100
+  | "felicidad" | "tristeza" | "ansiedad" | "ira" | "miedo"
+  | "frustracion" | "satisfaccion" | "desesperacion"
+  | "aburrimiento" | "motivacion" | "verguenza" | "orgullo";
 
 export const EMOTION_KEYS: EmotionKey[] = [
-  "alegria", "miedo", "ira", "tristeza", "estres",
-  "frustracion", "ansiedad", "motivacion", "aburrimiento", "verguenza",
+  "felicidad", "tristeza", "ansiedad", "ira", "miedo",
+  "frustracion", "satisfaccion", "desesperacion",
+  "aburrimiento", "motivacion", "verguenza", "orgullo",
 ];
 
-/** Half-life en horas de juego por emoción. */
-export const EMOTION_HALF_LIFE_H: Record<EmotionKey, number> = {
-  alegria: 10, miedo: 6, ira: 8, tristeza: 16, estres: 8,
-  frustracion: 10, ansiedad: 12, motivacion: 14, aburrimiento: 6, verguenza: 10,
-};
+export type Emotions = Record<EmotionKey, number>;
+
+/** felicidad vive en -100..100; el resto 0..100. */
+export function clampEmotion(key: EmotionKey, v: number): number {
+  return key === "felicidad" ? clamp(v, -100, 100) : clamp(v, 0, 100);
+}
 
 export function createEmotions(): Emotions {
   const e = {} as Emotions;
@@ -33,68 +27,85 @@ export function createEmotions(): Emotions {
 }
 
 export function addEmotion(emotions: Emotions, key: EmotionKey, delta: number): void {
-  emotions[key] = Math.max(-100, Math.min(100, emotions[key] + delta));
+  emotions[key] = clampEmotion(key, emotions[key] + delta);
 }
 
+export interface EmotionalImpulses {
+  /** Ira > 70 con percepción baja → acción impulsiva (apuestas, peleas). */
+  impulsive: boolean;
+  /** Ansiedad > 90 → pérdida temporal de disciplina (spec §3.4). */
+  disciplineLost: boolean;
+  /** Desesperación > 80 → riesgo de colapso. */
+  desperate: boolean;
+  /** Tristeza > 80 golpeó la felicidad en este tick. */
+  sadnessCrushedJoy: boolean;
+}
+
+/** Reglas de transición (spec §3.4) aplicadas por tick. */
+export function emotionTransitions(emotions: Emotions, percepcion: number): EmotionalImpulses {
+  const impulses: EmotionalImpulses = {
+    impulsive: false, disciplineLost: false, desperate: false, sadnessCrushedJoy: false,
+  };
+
+  if (emotions.tristeza > 80 && emotions.felicidad > -100) {
+    addEmotion(emotions, "felicidad", -30);
+    impulses.sadnessCrushedJoy = true;
+  }
+  if (emotions.ira > 70 && percepcion < 45) {
+    impulses.impulsive = true;
+  }
+  if (emotions.ansiedad > 90) {
+    impulses.disciplineLost = true;
+  }
+  if (emotions.desesperacion > 80) {
+    impulses.desperate = true;
+  }
+  // Coherencia: la satisfacción contrarresta la frustración; el miedo alimenta
+  // la ansiedad; la alegría se come la tristeza.
+  if (emotions.satisfaccion > 60 && emotions.frustracion > 10) {
+    addEmotion(emotions, "frustracion", -3);
+  }
+  if (emotions.miedo > 60) addEmotion(emotions, "ansiedad", 2);
+  if (emotions.felicidad > 50) addEmotion(emotions, "tristeza", -3);
+  return impulses;
+}
+
+/** Deriva hacia la línea base: las emociones se apagan solas con el tiempo. */
 export function decayEmotions(emotions: Emotions, hours: number): void {
+  const base: Record<EmotionKey, number> = {
+    felicidad: 0, tristeza: 0, ansiedad: 0, ira: 0, miedo: 0,
+    frustracion: 0, satisfaccion: 0, desesperacion: 0,
+    aburrimiento: 5, motivacion: 5, verguenza: 0, orgullo: 0,
+  };
+  const rate = 0.9 * hours;
   for (const k of EMOTION_KEYS) {
-    const halfLife = EMOTION_HALF_LIFE_H[k];
-    const factor = Math.pow(0.5, hours / halfLife);
-    emotions[k] *= factor;
-    if (Math.abs(emotions[k]) < 0.5) emotions[k] = 0;
+    emotions[k] += (base[k] - emotions[k]) * Math.min(1, rate / 20);
+    emotions[k] = clampEmotion(k, emotions[k]);
   }
 }
 
-export interface MoodContext {
-  emotions: Emotions;
-  /** Media de necesidades 0..100. */
-  averageNeed: number;
-  compostura: number;
-  voluntad: number;
-  /** Salud 0..100. */
-  salud: number;
+/** Ánimo agregado (-100..100) para decisiones y reacciones divinas. */
+export function aggregateMood(emotions: Emotions, salud: number, saludMental: number): number {
+  const positives = emotions.felicidad * 0.9 + emotions.satisfaccion * 0.5
+    + emotions.motivacion * 0.3 + emotions.orgullo * 0.4;
+  const negatives = emotions.tristeza * 0.8 + emotions.ansiedad * 0.6 + emotions.ira * 0.6
+    + emotions.miedo * 0.5 + emotions.frustracion * 0.5 + emotions.desesperacion * 1.2
+    + emotions.verguenza * 0.4 + emotions.aburrimiento * 0.2;
+  const body = (salud + saludMental) / 2 - 50;
+  return clamp(positives - negatives + body * 0.3, -100, 100);
 }
 
-/**
- * Ánimo agregado -100..100. Combina emociones + necesidades + salud.
- * (RimWorld: mood = media ponderada de moodlets + baseline.)
- */
-export function aggregateMood(ctx: MoodContext): number {
-  const e = ctx.emotions;
-  const emotionScore =
-    e.alegria * 1.0 +
-    e.motivacion * 0.6 +
-    -e.miedo * 0.8 +
-    -e.ira * 0.7 +
-    -e.tristeza * 0.9 +
-    -e.estres * 0.9 +
-    -e.frustracion * 0.7 +
-    -e.ansiedad * 0.8 +
-    -e.aburrimiento * 0.4 +
-    -e.verguenza * 0.5;
-  const needScore = (ctx.averageNeed - 55) * 1.2;
-  const healthScore = (ctx.salud - 70) * 0.4;
-  const resilience = (ctx.compostura + ctx.voluntad) / 2;
-  // La entereza amortigua los picos negativos.
-  const damp = 1 - resilience / 400; // 0.5..1
-  const raw = emotionScore * 0.55 + needScore * 0.65 + healthScore;
-  return Math.max(-100, Math.min(100, raw * (raw < 0 ? damp : 1)));
+/** Colapso mental estilo RimWorld: umbral que dispara breaks. */
+export function breakdownThreshold(saludMental: number, compostura: number, voluntad: number): number {
+  return clamp(30 + compostura * 0.3 + voluntad * 0.2 - (100 - saludMental) * 0.2, 10, 80);
 }
 
-export type BreakdownState = "ninguno" | "apatico" | "ansioso" | "iracundo";
-
-/** Umbral de colapso: cuanto mayor la resistencia mental, más bajo el umbral. */
-export function breakdownThreshold(resistenciaMental: number): number {
-  return -55 + resistenciaMental * 0.25; // ~-55 (frágil) .. -30 (fortísimo)
-}
-
-export function evaluateBreakdown(
-  mood: number,
-  emotions: Emotions,
-  threshold: number,
-): BreakdownState {
-  if (mood > threshold) return "ninguno";
-  if (emotions.ira > 20 || emotions.frustracion > 20) return "iracundo";
-  if (emotions.miedo > 15 || emotions.ansiedad > 15) return "ansioso";
-  return "apatico";
+export function evaluateBreakdown(emotions: Emotions, saludMental: number, compostura: number, voluntad: number): string | null {
+  const threshold = breakdownThreshold(saludMental, compostura, voluntad);
+  const pressure = emotions.ansiedad * 0.4 + emotions.tristeza * 0.4 + emotions.desesperacion * 0.8
+    + emotions.frustracion * 0.3 - emotions.felicidad * 0.2 - emotions.satisfaccion * 0.2;
+  if (pressure < threshold) return null;
+  if (emotions.ira > emotions.tristeza && emotions.ira > 40) return "iracundo";
+  if (emotions.desesperacion > 50) return "apatico";
+  return "ansioso";
 }
