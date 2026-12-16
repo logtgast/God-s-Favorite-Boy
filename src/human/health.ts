@@ -1,81 +1,49 @@
-// Salud: barra general + condiciones (lesiones/enfermedades/crónicas) con
-// severidad y recuperación (RimWorld simplificado) + envejecimiento y riesgo
-// de muerte (CK3: curvas por edad; decisión #73: la muerte depende de
-// enfermedades, traits y genética; esperanza típica 60-70 años).
+// Salud, condiciones y mortalidad natural (spec §9.2): chequeo diario desde
+// los 55 con la fórmula P = ((edad-50)^2.2)/10000 × (2.0 - CON/100) × mods.
+
+import { clamp } from "../core/rng.ts";
+import type { Rng } from "../core/rng.ts";
 
 export interface HealthCondition {
   id: string;
-  kind: "lesion" | "enfermedad" | "cronica";
-  /** 0..100. */
-  severity: number;
-  /** Puntos/hora de agravamiento (positivo) o recuperación (negativo) en reposo. */
-  progressionPerHour: number;
   description: string;
-  /** Multiplicador de decay para necesidades mientras dura. */
-  needPenalty: number; // 0..0.5
+  /** Multiplicador de riesgo de mortalidad mientras dure. */
+  mortalityMod: number;
+  /** Horas restantes; -1 = crónico. */
+  hoursLeft: number;
 }
 
 export interface HealthState {
-  /** 0..100. */
-  salud: number;
-  conditions: HealthCondition[];
-  /** Edad genética de expectativa (años). Fijada en la creación. */
-  geneticLifespan: number;
+  condiciones: HealthCondition[];
 }
 
-export function createHealth(geneticLifespan: number): HealthState {
-  return { salud: 90, conditions: [], geneticLifespan };
+export function createHealth(): HealthState {
+  return { condiciones: [] };
 }
 
-export function addCondition(h: HealthState, c: HealthCondition): void {
-  const existing = h.conditions.find((x) => x.id === c.id);
-  if (existing) {
-    existing.severity = Math.min(100, existing.severity + c.severity);
-  } else {
-    h.conditions.push(c);
+export function addCondition(health: HealthCondition[], condition: HealthCondition): void {
+  if (!health.some((c) => c.id === condition.id)) health.push(condition);
+}
+
+export function tickConditions(health: HealthCondition[], hours: number): void {
+  for (const c of health) {
+    if (c.hoursLeft > 0) c.hoursLeft -= hours;
   }
-}
-
-export function progressConditions(h: HealthState, hours: number, resting: boolean): void {
-  for (const c of h.conditions) {
-    const restFactor = resting ? 0.35 : 1;
-    c.severity = Math.max(0, c.severity + c.progressionPerHour * hours * restFactor);
-  }
-  h.conditions = h.conditions.filter((c) => c.severity > 0.5);
-}
-
-export function conditionBurden(h: HealthState): number {
-  let burden = 0;
-  for (const c of h.conditions) burden += c.severity * (c.kind === "cronica" ? 0.6 : 1);
-  return burden;
-}
-
-/** Probabilidad diaria de contraer enfermedad según higiene/salud/edad. */
-export function dailyIllnessChance(h: HealthState, hygiene: number, age: number): number {
-  const base = 0.004;
-  const hygieneFactor = 1 + (50 - hygiene) / 60; // mala higiene => más riesgo
-  const healthFactor = 1 + (70 - h.salud) / 90;
-  const ageFactor = age < 15 ? 1.2 : age < 50 ? 1 : 1 + (age - 50) / 60;
-  return Math.max(0.0002, base * hygieneFactor * healthFactor * ageFactor);
+  const alive = health.filter((c) => c.hoursLeft !== 0);
+  health.length = 0;
+  health.push(...alive);
 }
 
 /**
- * Riesgo anual de muerte (0..1). Considera edad vs. expectativa genética,
- * salud y carga de condiciones. Decisión #73: sin simulación compleja de
- * causas, factor condicionado por atributos y circunstancias.
+ * Chequeo de mortalidad natural (tick de cambio de día desde los 55).
+ * Si falla y no hay poderes de resurrección: muerte definitiva.
  */
-export function annualDeathRisk(h: HealthState, age: number, constitution: number): number {
-  const yearsPast = Math.max(0, age - (h.geneticLifespan - 12));
-  let risk = 0.0012 + 0.0035 * Math.pow(yearsPast / 12, 1.8);
-  if (h.salud < 40) risk += (40 - h.salud) / 300;
-  risk += conditionBurden(h) / 2500;
-  risk *= 1 + (50 - constitution) / 120;
-  return Math.max(0, Math.min(0.9, risk));
+export function naturalDeathCheck(ageYears: number, constitucion: number, rng: Rng, mortalityMod = 1): boolean {
+  if (ageYears < 55) return false;
+  const p = (Math.pow(ageYears - 50, 2.2) / 10000) * (2.0 - constitucion / 100) * mortalityMod;
+  return rng.chance(clamp(p, 0, 1));
 }
 
-export function applyDailyHealth(h: HealthState, needs: { energia: number; hambre: number; higiene: number }, resting: boolean): void {
-  const recovery = resting && needs.energia > 60 && needs.hambre > 40 ? 0.5 : 0.15;
-  const malnutrition = needs.hambre < 15 ? -0.8 : 0;
-  const squalor = needs.higiene < 20 ? -0.3 : 0;
-  h.salud = Math.max(0, Math.min(100, h.salud + recovery + malnutrition + squalor));
+export function mortalityModOf(health: HealthCondition[]): number {
+  return health.reduce((m, c) => m * c.mortalityMod, 1);
 }

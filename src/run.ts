@@ -1,100 +1,84 @@
-// Punto de entrada del prototipo: genera un humano de la casa Zeal con
-// personalidad coherente, simula N días y muestra la crónica + resumen.
-// Uso: node src/run.ts [--days 60] [--seed 42] [--whisper "trabaja"]
-//      [--catchup-minutes 120]  (simula una ausencia real y su recuperación)
+// CLI del motor: simulación por días o modo interactivo (deidad en la terminal).
+// Uso:
+//   node src/run.ts --days 30 --seed 42
+//   node src/run.ts --interactive
+//   node src/run.ts --catchup-minutes 5000   (simula el tiempo ausente)
 
-import { createWorld, simulateDays, step, chronicle, summary, sendWhisper, saveWorld, loadWorld, catchUp } from "./sim/simulation.ts";
-import type { Goal } from "./human/personality.ts";
+import {
+  createWorld, step, simulateDays, sendWhisper, catchUpMinutes,
+  chronicle, summary, type WorldState,
+} from "./sim/simulation.ts";
+import { saveWorld, loadWorld } from "./persistence.ts";
+import * as readline from "node:readline";
+import { readFileSync, writeFileSync } from "node:fs";
 
-function parseArgs(): Record<string, string | boolean> {
-  const args: Record<string, string | boolean> = {};
-  const argv = process.argv.slice(2);
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith("--")) {
-      const key = argv[i].slice(2);
-      const next = argv[i + 1];
-      if (next && !next.startsWith("--")) {
-        args[key] = next;
-        i++;
-      } else {
-        args[key] = true;
-      }
-    }
-  }
-  return args;
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
-function main(): void {
-  const args = parseArgs();
-  const days = Number(args.days ?? 60);
-  const seed = Number(args.seed ?? 42);
+let world: WorldState;
+const saveFile = arg("--save") ?? "save.json";
 
-  const goals: Goal[] = [
-    { id: "g1", kind: "formacion", description: "Aprender un oficio decente en el castillo", priority: 70, progress: 0 },
-    { id: "g2", kind: "riqueza", description: "Ahorrar para dejar los cuartos de servicio", priority: 45, progress: 0 },
-  ];
-
-  const world = createWorld({
-    seed,
-    human: {
-      name: "Aldric Zeal",
-      attributes: {
-        wit: 60, inteligencia: 58, percepcion: 55, compostura: 45,
-        voluntad: 50, carisma: 52, fuerza: 42, agilidad: 54,
-      },
-      geneticLifespan: 67,
-      personality: {
-        traits: {
-          curiosidad: 72, diligencia: 58, sociabilidad: 60, ambicion: 55,
-          impulsividad: 48, desconfianza: 40, paciencia: 44, empatia: 58,
-          templanza: 42, optimismo: 55, terquedad: 50, valentia: 52,
-        },
-        motivations: {
-          conocimiento: 75, financiero: 60, aprobacion: 55, seguridad: 50,
-          orgullo: 48, aventura: 40, atencion_social: 52, libertad: 45,
-        },
-        values: { conocimiento: 70, familia: 60, riqueza: 55, honestidad: 60, religion: 35 },
-        likes: { lectura: 40, conversacion: 30, comida_buena: 25, juegos_de_mesa: 20, espiritus: 35 },
-        goals,
-      },
-    },
+if (arg("--load")) {
+  world = loadWorld(readFileSync(arg("--load")!, "utf8"));
+  console.log(`Partida cargada (día ${world.clock.day}).`);
+} else {
+  world = createWorld({
+    seed: Number(arg("--seed") ?? (Math.random() * 1e9) | 0),
+    human: { name: arg("--name") ?? "Aldric" },
   });
-
-  console.log(`=== Motor del Humano — prototipo (semilla ${seed}, ${days} días) ===\n`);
-
-  if (args.whisper) {
-    const result = sendWhisper(world, String(args.whisper));
-    console.log(`Susurro «${String(args.whisper)}» (${String(args.whisper).length} car.): ${result.accepted ? "aceptado" : "rechazado — " + result.reason}`);
-  }
-
-  // Primera semana en directo.
-  simulateDays(world, Math.min(7, days));
-
-  // Save/load: la partida persiste entre sesiones.
-  const snapshot = saveWorld(world);
-
-  // Catch-up: simula una ausencia del proceso (días restantes en tiempo real).
-  if (args["catchup-minutes"]) {
-    const restored = loadWorld(snapshot);
-    const realMs = Number(args["catchup-minutes"]) * 60_000;
-    catchUp(restored, realMs);
-    console.log(`\n--- Recuperación tras ausencia (${args["catchup-minutes"]} min reales) ---`);
-    for (const line of chronicle(restored, 15)) console.log(line);
-  }
-
-  // Resto de días desde el guardado.
-  const world2 = loadWorld(snapshot);
-  simulateDays(world2, Math.max(0, days - 7));
-
-  console.log(`\n--- Crónica (últimos 30 acontecimientos, día ${world2.clock.day + 1}) ---`);
-  for (const line of chronicle(world2, 30)) console.log(line);
-
-  console.log("\n--- Estado final ---");
-  console.log(JSON.stringify(summary(world2), null, 2));
-
-  //-stepSmoke: comprobar que step() suelto también funciona (interacción por ticks).
-  step(world2, 60);
-  console.log("\nTick manual de 60 min ejecutado correctamente.");
 }
 
-main();
+const catchupMin = arg("--catchup-minutes");
+if (catchupMin) {
+  console.log(`Reconstruyendo ${catchupMin} minutos de juego ausentes…`);
+  catchUpMinutes(world, Number(catchupMin));
+}
+
+const days = arg("--days");
+if (days) {
+  simulateDays(world, Number(days));
+  console.log(chronicle(world, 30).join("\n"));
+  console.log("\n" + JSON.stringify(summary(world), null, 1));
+}
+
+const whisper = arg("--whisper");
+if (whisper) {
+  sendWhisper(world, whisper);
+  step(world, 40);
+  for (const d of world.dialogue.slice(-2)) console.log(`${d.kind === "susurro" ? "tú" : world.human.name}: ${d.text}`);
+}
+
+if (arg("--interactive")) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  console.log("Órdenes: estado | cronica | dias N | salvar | salir. Cualquier otra línea es un susurro (máx 30).");
+  const prompt = (): void => {
+    rl.question("susurro> ", (line) => {
+      const cmd = line.trim();
+      if (!cmd || cmd === "salir") {
+        writeFileSync(saveFile, saveWorld(world), "utf8");
+        console.log(`Partida guardada en ${saveFile}. Adiós.`);
+        rl.close();
+        return;
+      }
+      if (cmd === "estado") console.log(JSON.stringify(summary(world), null, 1));
+      else if (cmd === "cronica") console.log(chronicle(world, 25).join("\n"));
+      else if (cmd.startsWith("dias ")) {
+        simulateDays(world, Number(cmd.slice(5)) || 1);
+        console.log(chronicle(world, 8).join("\n"));
+      } else if (cmd === "salvar") {
+        writeFileSync(saveFile, saveWorld(world), "utf8");
+        console.log(`guardado en ${saveFile}`);
+      } else {
+        sendWhisper(world, cmd.slice(0, 30));
+        step(world, 40);
+        for (const d of world.dialogue.slice(-2)) console.log(`${d.kind === "susurro" ? "tú" : world.human.name}: ${d.text}`);
+      }
+      prompt();
+    });
+  };
+  prompt();
+} else if (!days && !whisper && !catchupMin) {
+  console.log("Nada que hacer. Prueba --days 30, --interactive o --catchup-minutes 5000.");
+}

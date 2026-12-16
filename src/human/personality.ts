@@ -1,146 +1,140 @@
-// Personalidad en tres capas separadas (Dwarf Fortress):
-//   traits (facetas con intensidad 0-100), valores, motivaciones (1-100).
-// Además: gustos/aversiones por etiqueta, adicciones, fobias y metas con prioridad.
+// Personalidad (spec §3): rasgos con intensidad 0-100 que derivan con las
+// experiencias vividas, valores personales, y preferencias/intereses.
+
+import type { Rng } from "../core/rng.ts";
+import { clamp } from "../core/rng.ts";
 
 export type TraitKey =
-  | "valentia"
-  | "diligencia"
-  | "curiosidad"
-  | "sociabilidad" // interna, distinta del atributo
-  | "ambicion"
-  | "impulsividad"
-  | "desconfianza"
-  | "paciencia"
-  | "empatia"
-  | "templanza"
-  | "optimismo"
-  | "terquedad";
+  | "ambicion" | "cobardia" | "valentia" | "pereza" | "altruismo" | "egoismo"
+  | "arrogancia" | "paciencia" | "impulsividad" | "desconfianza"
+  | "curiosidad" | "sociabilidad" | "diligencia" | "templanza" | "optimismo"
+  | "terquedad" | "empatia";
 
 export const TRAIT_KEYS: TraitKey[] = [
-  "valentia", "diligencia", "curiosidad", "sociabilidad", "ambicion",
-  "impulsividad", "desconfianza", "paciencia", "empatia", "templanza",
-  "optimismo", "terquedad",
+  "ambicion", "cobardia", "valentia", "pereza", "altruismo", "egoismo",
+  "arrogancia", "paciencia", "impulsividad", "desconfianza",
+  "curiosidad", "sociabilidad", "diligencia", "templanza", "optimismo",
+  "terquedad", "empatia",
 ];
 
-export type Traits = Record<TraitKey, number>; // 0..100
+export type Traits = Record<TraitKey, number>;
 
-export type ValueKey = "honestidad" | "lealtad" | "honor" | "religion" | "libertad" | "familia" | "riqueza" | "conocimiento";
+export type ValueKey =
+  | "moralidad" | "honestidad" | "lealtad" | "honor" | "libertad" | "justicia" | "familia";
+
 export const VALUE_KEYS: ValueKey[] = [
-  "honestidad", "lealtad", "honor", "religion", "libertad", "familia", "riqueza", "conocimiento",
+  "moralidad", "honestidad", "lealtad", "honor", "libertad", "justicia", "familia",
 ];
-export type Values = Record<ValueKey, number>; // 0..100
 
-/** Motivaciones confirmadas por el diseño, escaladas 1..100. */
-export type MotivationKey =
-  | "seguridad"
-  | "atencion_social"
-  | "deseo"
-  | "orgullo"
-  | "carino"
-  | "aprobacion"
-  | "financiero"
-  | "poder"
-  | "conocimiento"
-  | "libertad"
-  | "aventura"
-  | "estabilidad_familiar";
+export type Values = Record<ValueKey, number>;
 
-export const MOTIVATION_KEYS: MotivationKey[] = [
-  "seguridad", "atencion_social", "deseo", "orgullo", "carino", "aprobacion",
-  "financiero", "poder", "conocimiento", "libertad", "aventura", "estabilidad_familiar",
-];
-export type Motivations = Record<MotivationKey, number>; // 1..100
-
-export type Tag =
-  | "aventura" | "juegos_de_mesa" | "apuestas" | "alcohol" | "lectura"
-  | "musica" | "cocina" | "deporte" | "artesania" | "conversacion"
-  | "naturaleza" | "comida_buena" | "lujo" | "espiritus" | "peleas";
+export interface Preferences {
+  comidaFavorita: string;
+  actividades: string[];
+  adicciones: string[];
+  aversiones: string[];
+  aficiones: string[];
+  miedos: string[];
+}
 
 export interface Addiction {
-  tag: Tag;
-  /** 0..100 — intensidad de la dependencia; crece con el uso, decrece con abstinencia. */
-  intensity: number;
-  /** Horas desde la última consumición/partida. */
-  hoursSinceIndulgence: number;
+  tag: string;
+  intensidad: number;
+  horasSinConsumir: number;
 }
 
 export interface Phobia {
-  tag: Tag;
-  intensity: number; // 0..100
-}
-
-export type GoalKind =
-  | "riqueza" | "maestria_profesional" | "familia" | "reconocimiento"
-  | "aventura" | "formacion" | "negocio" | "vida_tranquila";
-
-export interface Goal {
-  id: string;
-  kind: GoalKind;
-  description: string;
-  /** 1..100 — se re-escala con experiencias (decisión #40). */
-  priority: number;
-  /** Progreso 0..1 si aplica. */
-  progress: number;
-  deadlineDays?: number;
+  tag: string;
+  intensidad: number;
 }
 
 export interface Personality {
   traits: Traits;
   values: Values;
-  motivations: Motivations;
-  likes: Partial<Record<Tag, number>>;   // -100..100 (negativo = aversión)
+  preferences: Preferences;
   addictions: Addiction[];
   phobias: Phobia[];
-  goals: Goal[];
 }
 
-export function createPersonality(
-  traits: Partial<Traits>,
-  motivations: Partial<Motivations>,
-  values: Partial<Values>,
-): Personality {
-  const t = {} as Traits;
-  for (const k of TRAIT_KEYS) t[k] = traits[k] ?? 50;
-  const v = {} as Values;
-  for (const k of VALUE_KEYS) v[k] = values[k] ?? 50;
-  const m = {} as Motivations;
-  for (const k of MOTIVATION_KEYS) m[k] = motivations[k] ?? 30;
+const FOODS = ["pan con grasa", "gachas de avena", "sopa de pescado", "queso curado", "manzanas asadas", "estofado de cebada"];
+const ACTIVITIES = ["caminar junto al río", "escuchar historias", "jugar a las cartas", "mirar el amanecer", "cocinar"];
+const VICES = ["apuestas", "bebida", "juegos_de_mesa"] as const;
+const AVERSIONS = ["la sangre", "los gritos", "el hedor de las alcantarillas", "las multitudes", "los perros grandes"];
+const HOBBIES = ["tallar madera", "coleccionar piedras raras", "leer carteles viejos", "cantar bajo"];
+const FEARS = ["las alturas", "el agua profunda", "los espacios cerrados", "la oscuridad total", "las ratas"];
+
+export function createPersonality(rng: Rng, overrides?: {
+  traits?: Partial<Traits>;
+  values?: Partial<Values>;
+}): Personality {
+  const traits = {} as Traits;
+  for (const k of TRAIT_KEYS) traits[k] = Math.round(clamp(rng.gauss(50, 18), 5, 95));
+  const values = {} as Values;
+  for (const k of VALUE_KEYS) values[k] = Math.round(clamp(rng.gauss(50, 20), 5, 95));
+  if (overrides?.traits) Object.assign(traits, overrides.traits);
+  if (overrides?.values) Object.assign(values, overrides.values);
+
+  const addictions: Addiction[] = [];
+  if (rng.chance(0.25)) {
+    const tag = rng.pick(VICES);
+    addictions.push({ tag, intensidad: rng.range(20, 60), horasSinConsumir: 0 });
+  }
+  const phobias: Phobia[] = [];
+  if (rng.chance(0.3)) {
+    phobias.push({ tag: rng.pick(FEARS), intensidad: rng.range(30, 80) });
+  }
+
   return {
-    traits: t,
-    values: v,
-    motivations: m,
-    likes: {},
-    addictions: [],
-    phobias: [],
-    goals: [],
+    traits,
+    values,
+    preferences: {
+      comidaFavorita: rng.pick(FOODS),
+      actividades: [rng.pick(ACTIVITIES), rng.pick(ACTIVITIES)],
+      adicciones: addictions.map((a) => a.tag),
+      aversiones: [rng.pick(AVERSIONS)],
+      aficiones: [rng.pick(HOBBIES)],
+      miedos: phobias.map((p) => p.tag),
+    },
+    addictions,
+    phobias,
   };
 }
 
-/**
- * Incongruencia ética/personal de una acción (CK3 stress): suma las fricciones
- * entre la acción y valores/traits. 0 = coherente; >0 = coste psicológico.
- * La devuelve el catálogo de acciones como etiquetas, y aquí se pondera.
- */
-export interface ActionEthics {
-  /** Puntos de valores que la acción viola, con intensidad 0..1. */
-  violates?: Partial<Record<ValueKey, number>>;
-  /** Traits que la acción contradice, con intensidad 0..1. */
-  contradicts?: Partial<Record<TraitKey, number>>;
+export interface TraitExperience {
+  kind: "traicion" | "exito" | "fracaso" | "peligro" | "generosidad" | "humillacion" | "descubrimiento";
+  intensidad: number;
 }
 
-export function ethicalTension(p: Personality, ethics: ActionEthics): number {
-  let tension = 0;
-  if (ethics.violates) {
-    for (const [k, w] of Object.entries(ethics.violates)) {
-      const key = k as ValueKey;
-      tension += (p.values[key] / 100) * (w ?? 1) * 30;
-    }
+/** Deriva de rasgos por experiencias (spec: influencia dinámica). */
+export function applyExperience(traits: Traits, exp: TraitExperience): void {
+  const d = clamp(exp.intensidad, 0, 2);
+  switch (exp.kind) {
+    case "traicion": traits.desconfianza = clamp(traits.desconfianza + 2 * d, 0, 100); break;
+    case "exito": traits.ambicion = clamp(traits.ambicion + 1 * d, 0, 100); traits.optimismo = clamp(traits.optimismo + 1 * d, 0, 100); break;
+    case "fracaso": traits.optimismo = clamp(traits.optimismo - 1.5 * d, 0, 100); traits.paciencia = clamp(traits.paciencia + 0.5 * d, 0, 100); break;
+    case "peligro": traits.valentia = clamp(traits.valentia + 1.5 * d, 0, 100); traits.cobardia = clamp(traits.cobardia - 1 * d, 0, 100); break;
+    case "generosidad": traits.altruismo = clamp(traits.altruismo + 1 * d, 0, 100); traits.empatia = clamp(traits.empatia + 0.5 * d, 0, 100); break;
+    case "humillacion": traits.arrogancia = clamp(traits.arrogancia - 1.5 * d, 0, 100); traits.terquedad = clamp(traits.terquedad + 0.5 * d, 0, 100); break;
+    case "descubrimiento": traits.curiosidad = clamp(traits.curiosidad + 1.5 * d, 0, 100); break;
   }
-  if (ethics.contradicts) {
-    for (const [k, w] of Object.entries(ethics.contradicts)) {
-      const key = k as TraitKey;
-      tension += (p.traits[key] / 100) * (w ?? 1) * 20;
-    }
+}
+
+/** Tensión ética: actuar contra los propios valores cuesta estrés (CK3). */
+export function ethicalTension(values: Values, ethics: Partial<Record<ValueKey, number>>): number {
+  let tension = 0;
+  for (const [k, w] of Object.entries(ethics)) {
+    tension += ((values[k as ValueKey] ?? 50) / 100) * (w ?? 0);
   }
   return tension;
+}
+
+/** Tensión por fobias: tag presente en la acción penaliza. */
+export function phobiaPenalty(phobias: Phobia[], tags: string[]): number {
+  let penalty = 0;
+  for (const ph of phobias) {
+    if (tags.some((t) => ph.tag.includes(t) || t.includes(ph.tag))) {
+      penalty += (ph.intensidad / 100) * 40;
+    }
+  }
+  return penalty;
 }

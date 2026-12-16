@@ -1,84 +1,91 @@
-// Atributos del humano en tres niveles (decisión confirmada #26):
-//   básicos (estables, crecen lento), derivados (calculados), estados (temporales).
-// Rango humano estándar: 1..100.
+// Atributos base (1-100) + atributos derivados en tiempo real + curvas de edad.
 
-export interface BaseAttributes {
-  // Físicos
-  fuerza: number;
-  vigor: number;
-  agilidad: number;
-  destreza: number;
-  constitucion: number;
-  // Mentales
-  wit: number;
-  compostura: number;
-  memoria: number;
-  concentracion: number;
-  inteligencia: number;
-  percepcion: number;
-  // Volitivos
-  voluntad: number;
-  disciplina: number;
-  // Sociales
-  carisma: number;
-  encanto: number;
-  sociabilidad: number;
-  // Personal
-  libido: number;
-}
+import { clamp, type Rng } from "../core/rng.ts";
 
-export type AttributeKey = keyof BaseAttributes;
+export type AttributeKey =
+  | "fuerza" | "vigor" | "agilidad" | "destreza" | "constitucion"
+  | "wit" | "compostura" | "memoria" | "concentracion" | "inteligencia"
+  | "voluntad" | "percepcion" | "disciplina"
+  | "carisma" | "encanto" | "sociabilidad";
 
-export const ALL_ATTRIBUTES: AttributeKey[] = [
+export const ATTRIBUTE_KEYS: AttributeKey[] = [
   "fuerza", "vigor", "agilidad", "destreza", "constitucion",
-  "wit", "compostura", "memoria", "concentracion", "inteligencia", "percepcion",
-  "voluntad", "disciplina",
+  "wit", "compostura", "memoria", "concentracion", "inteligencia",
+  "voluntad", "percepcion", "disciplina",
   "carisma", "encanto", "sociabilidad",
-  "libido",
 ];
 
+export type Attributes = Record<AttributeKey, number>;
+
 export interface DerivedAttributes {
+  /** (Agilidad + Destreza + Vigor/2) / 3 */
+  velocidadAccion: number;
+  /** Salud * (1 + Constitución/100) — se alimenta del need salud. */
   resistenciaFisica: number;
-  resistenciaMental: number;
+  /** Inteligencia * (1 + Disciplina/100) */
   capacidadAprendizaje: number;
-  recuperacionFisica: number;
-  persuasion: number;
-  sigilo: number;
+  /** Sabiduría práctica con freno perceptivo (evita extremos). */
+  fortuna: number;
 }
 
-export function computeDerived(b: BaseAttributes, age: number): DerivedAttributes {
-  const ageFactor = physicalPrimeFactor(age);
+export function createAttributes(rng: Rng, overrides?: Partial<Attributes>): Attributes {
+  const attrs = {} as Attributes;
+  for (const key of ATTRIBUTE_KEYS) {
+    // Don nadie: atributos modestos con variación humana (gaussiana).
+    attrs[key] = Math.round(clamp(rng.gauss(45, 12), 10, 85));
+  }
+  if (overrides) {
+    for (const [k, v] of Object.entries(overrides)) {
+      attrs[k as AttributeKey] = Math.round(clamp(v, 1, 100));
+    }
+  }
+  return attrs;
+}
+
+export function computeDerived(attrs: Attributes, salud: number): DerivedAttributes {
   return {
-    resistenciaFisica: (b.constitucion * 0.5 + b.vigor * 0.3 + b.fuerza * 0.2) * ageFactor,
-    resistenciaMental: (b.voluntad * 0.4 + b.compostura * 0.35 + b.disciplina * 0.25),
-    capacidadAprendizaje: (b.inteligencia * 0.35 + b.memoria * 0.2 + b.concentracion * 0.2 + b.wit * 0.25),
-    recuperacionFisica: (b.vigor * 0.5 + b.constitucion * 0.5) * ageFactor,
-    persuasion: (b.carisma * 0.4 + b.encanto * 0.35 + b.wit * 0.25),
-    sigilo: (b.agilidad * 0.5 + b.percepcion * 0.3 + b.destreza * 0.2),
+    velocidadAccion: (attrs.agilidad + attrs.destreza + attrs.vigor / 2) / 3,
+    resistenciaFisica: salud * (1 + attrs.constitucion / 100),
+    capacidadAprendizaje: attrs.inteligencia * (1 + attrs.disciplina / 100),
+    fortuna: ((attrs.memoria + attrs.concentracion) / 2) / (1 + attrs.percepcion / 100),
   };
 }
 
 /**
- * Curva de "prime" físico por edad. 1.0 en la etapa de máximo rendimiento,
- * crecimiento en la juventud, declive progresivo en la vejez (decisión #72:
- * arco claro — primero más fuerte, luego más débil).
+ * Curvas de edad (spec §9.1): crecimiento <25, plenitud 25-50, declive
+ * 50-70, penalizaciones severas 70+. Devuelve modificadores por atributo.
  */
-export function physicalPrimeFactor(age: number): number {
-  if (age <= 15) return 0.55 + 0.02 * age;
-  if (age <= 25) return 0.85 + 0.015 * (age - 15);
-  if (age <= 35) return 1.0;
-  if (age <= 45) return 1.0 - 0.008 * (age - 35);
-  if (age <= 60) return 0.92 - 0.018 * (age - 45);
-  return Math.max(0.35, 0.65 - 0.03 * (age - 60));
+export function ageEffects(ageYears: number): Partial<Attributes> {
+  const eff: Partial<Attributes> = {};
+  const grow = (k: AttributeKey, rate: number, cap: number) => {
+    eff[k] = Math.min(cap, ageYears * rate);
+  };
+  if (ageYears < 25) {
+    grow("fuerza", 0.5, 12.5);
+    grow("vigor", 0.3, 7.5);
+  } else if (ageYears < 50) {
+    eff.fuerza = 12.5;
+    eff.vigor = 7.5;
+  } else if (ageYears < 70) {
+    const decline = ageYears - 50;
+    eff.fuerza = 12.5 - decline * 0.8;
+    eff.vigor = 7.5 - decline * 0.6;
+  } else {
+    const decline = ageYears - 50;
+    eff.fuerza = 12.5 - decline * 1.1;
+    eff.vigor = 7.5 - decline * 0.9;
+    eff.agilidad = -decline * 0.5;
+    eff.wit = -decline * 0.15;
+  }
+  return eff;
 }
 
-/** Curva mental: la experiencia compensa el declive hasta edades avanzadas. */
-export function mentalPrimeFactor(age: number): number {
-  if (age <= 20) return 0.7 + 0.015 * (age - 15);
-  if (age <= 55) return 1.0;
-  return Math.max(0.5, 1.0 - 0.012 * (age - 55));
-}
-
-export function clampAttr(v: number): number {
-  return Math.max(1, Math.min(100, v));
+/** Atributos efectivos = base + curva de edad, acotado a 1..100. */
+export function effectiveAttributes(base: Attributes, ageYears: number): Attributes {
+  const eff = ageEffects(ageYears);
+  const out = {} as Attributes;
+  for (const key of ATTRIBUTE_KEYS) {
+    out[key] = Math.round(clamp(base[key] + (eff[key] ?? 0), 1, 100));
+  }
+  return out;
 }

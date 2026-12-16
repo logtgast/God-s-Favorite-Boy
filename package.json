@@ -1,15 +1,16 @@
 {
-  "name": "godville-engine",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Motor del humano: simulador de rol textual estilo Godville evolucionado (prototipo base).",
+  "name": "gods-favorite-boy",
+  "version": "0.2.0",
+  "description": "Motor del humano: simulación determinista de una vida (estilo Godville) con Utility AI, necesidades, emociones, memoria y conversación deidad⇄humano. Sin dependencias.",
   "type": "module",
-  "scripts": {
-    "start": "node src/run.ts",
-    "sim": "node src/run.ts --days 60 --seed 42",
-    "test": "node --test \"test/*.test.ts\""
-  },
+  "private": true,
   "engines": {
-    "node": ">=22.6"
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test test/engine.test.ts",
+    "sim": "node src/run.ts --days 30",
+    "play": "node src/run.ts --interactive",
+    "serve": "node src/server.ts"
   }
 }

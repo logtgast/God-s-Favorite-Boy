@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>God's Favorite Boy — Motor del Humano</title>
+<style>
+  :root {
+    --stone-900: #1c1917; --stone-800: #292524; --stone-700: #3f3a36;
+    --stone-400: #a8a29e; --stone-200: #e7e5e4;
+    --amber: #f59e0b; --amber-dim: #b45309;
+    --violet: #7c3aed; --violet-dim: #5b21b6;
+    --green: #4ade80; --red: #f87171; --blue: #60a5fa;
+    font-size: 15px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--stone-900); color: var(--stone-200);
+    font-family: "Inter", system-ui, sans-serif;
+    display: grid; grid-template-columns: 340px 1fr 360px; grid-template-rows: 56px 1fr;
+    height: 100vh; overflow: hidden;
+  }
+  header {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 20px;
+    background: var(--stone-800); border-bottom: 1px solid var(--stone-700);
+  }
+  header h1 { font-size: 1.05rem; margin: 0; letter-spacing: 0.04em; color: var(--amber); }
+  header .date { color: var(--stone-400); font-family: "JetBrains Mono", monospace; font-size: 0.82rem; }
+  header .spacer { flex: 1; }
+  header button {
+    background: var(--stone-700); color: var(--stone-200); border: 1px solid var(--stone-400);
+    border-radius: 6px; padding: 6px 14px; cursor: pointer; font: inherit; font-size: 0.85rem;
+  }
+  header button:hover { border-color: var(--amber); color: var(--amber); }
+  aside, main { overflow-y: auto; padding: 14px; }
+  aside.left { border-right: 1px solid var(--stone-700); }
+  aside.right { border-left: 1px solid var(--stone-700); display: flex; flex-direction: column; }
+  .panel { background: var(--stone-800); border: 1px solid var(--stone-700); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+  .panel h2 {
+    margin: 0 0 10px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.14em;
+    color: var(--amber-dim);
+  }
+  .name { font-size: 1.2rem; color: var(--amber); margin-bottom: 2px; }
+  .sub { color: var(--stone-400); font-size: 0.8rem; margin-bottom: 10px; }
+  .bar-row { margin: 7px 0; }
+  .bar-row .lbl { display: flex; justify-content: space-between; font-size: 0.74rem; color: var(--stone-400); margin-bottom: 3px; }
+  .bar { height: 7px; background: var(--stone-700); border-radius: 4px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 4px; transition: width 0.5s; }
+  .bar.crit > div { background: var(--red) !important; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    font-size: 0.7rem; padding: 3px 9px; border-radius: 999px;
+    background: var(--stone-700); color: var(--stone-200); border: 1px solid transparent;
+  }
+  .chip.violet { background: var(--violet-dim); border-color: var(--violet); }
+  .chip.amber { background: #78350f; border-color: var(--amber-dim); color: #fcd34d; }
+  .chip.green { background: #14532d; border-color: #22c55e; color: #bbf7d0; }
+  .chip.red { background: #7f1d1d; border-color: var(--red); color: #fecaca; }
+  .mood-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 0.74rem; }
+  .mood-grid span b { color: var(--stone-200); }
+  .mood-grid .pos b { color: var(--green); } .mood-grid .neg b { color: var(--red); }
+  main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .chronicle { flex: 1; }
+  .chronicle .feed { display: flex; flex-direction: column; gap: 6px; }
+  .entry {
+    font-size: 0.82rem; line-height: 1.45; padding: 7px 11px; border-left: 3px solid var(--stone-700);
+    background: var(--stone-900); border-radius: 0 8px 8px 0; animation: fadeIn 0.4s;
+  }
+  .entry .t { color: var(--stone-400); font-family: "JetBrains Mono", monospace; font-size: 0.68rem; margin-right: 8px; }
+  .entry.world { border-color: var(--blue); }
+  .entry.social { border-color: var(--green); }
+  .entry.econ { border-color: var(--amber); }
+  .entry.health, .entry.death { border-color: var(--red); }
+  .entry.action { border-color: var(--stone-400); }
+  .entry.skill, .entry.goal { border-color: var(--violet); }
+  .entry .cat { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--stone-400); margin-right: 6px; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; } }
+  .map { display: flex; flex-wrap: wrap; gap: 6px; }
+  .loc { font-size: 0.7rem; padding: 4px 10px; border-radius: 6px; background: var(--stone-700); color: var(--stone-400); }
+  .loc.here { background: var(--violet-dim); color: #ddd6fe; border: 1px solid var(--violet); font-weight: 600; }
+  .chat { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+  .chat .log { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .msg { font-size: 0.82rem; padding: 8px 12px; border-radius: 10px; max-width: 85%; line-height: 1.4; }
+  .msg.deity { align-self: end; background: var(--violet-dim); border: 1px solid var(--violet); }
+  .msg.human { align-self: start; background: var(--stone-700); font-style: italic; }
+  .chat form { display: flex; gap: 8px; }
+  .chat input {
+    flex: 1; background: var(--stone-900); border: 1px solid var(--stone-700); color: var(--stone-200);
+    border-radius: 8px; padding: 9px 12px; font: inherit; font-size: 0.85rem;
+  }
+  .chat input:focus { outline: none; border-color: var(--violet); }
+  .chat button {
+    background: var(--violet-dim); border: 1px solid var(--violet); color: #ddd6fe;
+    border-radius: 8px; padding: 0 18px; cursor: pointer; font: inherit; font-size: 0.85rem;
+  }
+  .hint { font-size: 0.68rem; color: var(--stone-400); }
+  .dead { color: var(--red); font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>✶ GOD'S FAVORITE BOY</h1>
+  <span class="date" id="date">—</span>
+  <span class="spacer"></span>
+  <button id="skip">+1 día</button>
+  <button id="skip7">+7 días</button>
+  <button id="save">Guardar</button>
+</header>
+
+<aside class="left">
+  <div class="panel">
+    <div class="name" id="hname">—</div>
+    <div class="sub" id="hsub">—</div>
+    <div id="needs"></div>
+  </div>
+  <div class="panel">
+    <h2>Estado de ánimo</h2>
+    <div class="mood-grid" id="mood"></div>
+  </div>
+  <div class="panel">
+    <h2>Rasgos</h2>
+    <div class="chips" id="traits"></div>
+  </div>
+</aside>
+
+<main>
+  <div class="panel chronicle">
+    <h2>Crónica</h2>
+    <div class="feed" id="feed"></div>
+  </div>
+  <div class="panel">
+    <h2>El mundo</h2>
+    <div class="map" id="map"></div>
+  </div>
+</main>
+
+<aside class="right">
+  <div class="panel" style="flex:1">
+    <h2>Voz del humano</h2>
+    <div class="chat">
+      <div class="log" id="chatlog"></div>
+      <div class="hint" id="hint">Susúrrale. Máx. 30 caracteres: una orden, un consuelo, una burla.</div>
+      <form id="whisperForm">
+        <input id="whisper" maxlength="30" placeholder="le susurras…" autocomplete="off">
+        <button>Susurrar</button>
+      </form>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Vínculo</h2>
+    <div id="bond"></div>
+  </div>
+</aside>
+
+<script>
+const feed = document.getElementById('feed');
+const chatlog = document.getElementById('chatlog');
+const NEED_COLORS = { hambre:'#f59e0b', sed:'#60a5fa', sueno:'#a78bfa', higiene:'#34d399', salud:'#f87171', libido:'#f472b6', saludMental:'#c084fc', social:'#4ade80', ocio:'#facc15', confort:'#94a3b8' };
+const NEED_LABELS = { hambre:'Hambre', sed:'Sed', sueno:'Sueño', higiene:'Higiene', salud:'Salud', libido:'Libido', saludMental:'Salud mental', social:'Social', ocio:'Ocio', confort:'Confort' };
+
+function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+function fmtTime(t){ const day=Math.floor(t/1440); const h=Math.floor((t%1440)/60); const m=t%60; return `día ${day+1} ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`; }
+
+function addEvents(events){
+  for (const e of events){
+    if (document.querySelector(`[data-t="${e.t}"][data-d="${e.description.length}"]`)) continue;
+    const div = document.createElement('div');
+    div.className = 'entry ' + (e.category||'');
+    div.dataset.t = e.t; div.dataset.d = e.description.length;
+    div.innerHTML = `<span class="t">${fmtTime(e.t)}</span><span class="cat">${e.category||''}</span>${esc(e.description)}`;
+    feed.prepend(div);
+  }
+  while (feed.children.length > 120) feed.lastChild.remove();
+}
+
+function renderState(s){
+  const sm = s.summary;
+  document.getElementById('date').textContent = s.date;
+  document.getElementById('hname').textContent = sm.nombre + (s.alive ? '' : ' ☠');
+  document.getElementById('hname').className = s.alive ? 'name' : 'name dead';
+  document.getElementById('hsub').textContent = `${sm.profesion} · ${sm.localizacion} · ${sm.edad} años · ${sm.dinero} monedas` + (sm.deuda>0?` · deuda ${sm.deuda}`:'');
+
+  const needs = document.getElementById('needs');
+  needs.innerHTML = '';
+  for (const [k,v] of Object.entries(sm.necesidades)){
+    const val = Math.max(0, Math.min(100, v));
+    const row = document.createElement('div');
+    row.className = 'bar-row';
+    row.innerHTML = `<div class="lbl"><span>${NEED_LABELS[k]||k}</span><span>${Math.round(val)}</span></div>
+      <div class="bar ${val<20?'crit':''}"><div style="width:${val}%; background:${NEED_COLORS[k]||'#888'}"></div></div>`;
+    needs.appendChild(row);
+  }
+
+  const mood = document.getElementById('mood');
+  mood.innerHTML = '';
+  for (const [k,v] of Object.entries(sm.emociones)){
+    const el = document.createElement('span');
+    el.className = Math.abs(v)>=40 ? (v>0?'pos':'neg') : '';
+    el.innerHTML = `${k} <b>${v>0?'+':''}${Math.round(v)}</b>`;
+    mood.appendChild(el);
+  }
+
+  const traits = document.getElementById('traits');
+  traits.innerHTML = '';
+  if (sm.traits) for (const [k,v] of Object.entries(sm.traits)){
+    if (v < 25) continue;
+    const c = document.createElement('span');
+    c.className = 'chip ' + (v>=75?'amber':'');
+    c.textContent = `${k} ${Math.round(v)}`;
+    traits.appendChild(c);
+  }
+
+  const bond = document.getElementById('bond');
+  const d = sm.deidad || {};
+  bond.innerHTML = `
+    <div class="bar-row"><div class="lbl"><span>Confianza</span><span>${Math.round(d.trust||0)}</span></div><div class="bar"><div style="width:${Math.max(0,Math.min(100,d.trust||0))}%; background:var(--violet)"></div></div></div>
+    <div class="bar-row"><div class="lbl"><span>Devoción</span><span>${Math.round(d.devotion||0)}</span></div><div class="bar"><div style="width:${Math.max(0,Math.min(100,d.devotion||0))}%; background:var(--amber)"></div></div></div>
+    <div class="hint" style="margin-top:8px">${esc(d.perceivedIntent||'')}</div>`;
+
+  if (sm.map) {
+    const map = document.getElementById('map');
+    map.innerHTML = '';
+    for (const loc of sm.map){
+      const el = document.createElement('span');
+      el.className = 'loc' + (loc.here ? ' here' : '');
+      el.textContent = loc.name + (loc.km ? ` · ${loc.km} km` : '');
+      el.title = loc.description || '';
+      map.appendChild(el);
+    }
+  }
+}
+
+function addChat(who, text){
+  const div = document.createElement('div');
+  div.className = 'msg ' + who;
+  div.textContent = text;
+  chatlog.appendChild(div);
+  chatlog.scrollTop = chatlog.scrollHeight;
+}
+
+function renderDialogue(dialogue){
+  chatlog.innerHTML = '';
+  for (const d of dialogue){
+    addChat(d.kind === 'susurro' ? 'deity' : 'human', d.text);
+  }
+}
+
+const es = new EventSource('/api/stream');
+es.addEventListener('state', (e) => {
+  const s = JSON.parse(e.data);
+  renderState(s);
+  renderDialogue(s.dialogue || []);
+});
+es.addEventListener('events', (e) => addEvents(JSON.parse(e.data)));
+
+document.getElementById('whisperForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const input = document.getElementById('whisper');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  await fetch('/api/whisper', { method:'POST', body: JSON.stringify({ text }) });
+});
+
+document.getElementById('skip').addEventListener('click', () => fetch('/api/skip', { method:'POST', body: JSON.stringify({days:1}) }));
+document.getElementById('skip7').addEventListener('click', () => fetch('/api/skip', { method:'POST', body: JSON.stringify({days:7}) }));
+document.getElementById('save').addEventListener('click', async () => {
+  const r = await fetch('/api/save', { method:'POST' });
+  const j = await r.json();
+  const hint = document.getElementById('hint');
+  hint.textContent = j.ok ? 'Partida guardada ✓' : 'Error al guardar';
+  setTimeout(()=> hint.textContent = 'Susúrrale. Máx. 30 caracteres: una orden, un consuelo, una burla.', 2000);
+});
+
+fetch('/api/chronicle').then(r=>r.json()).then(lines => {
+  for (const line of lines.slice(-40)) {
+    const div = document.createElement('div');
+    div.className = 'entry';
+    div.textContent = line;
+    feed.prepend(div);
+  }
+});
+</script>
+</body>
+</html>
