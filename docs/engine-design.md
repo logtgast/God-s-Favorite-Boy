@@ -134,3 +134,44 @@ Slices ≤ 60 min:
 ## Estado actual verificado (seed 42, 365 días)
 
 Vive, come/bebe/duerme con necesidades estables, se mueve por 8 localizaciones, socializa, estudia (1 estudio formal completo), consigue oficio y trabaja ~98 veces, apuesta, desarrolla adicciones, interrumpe actividades por emergencias (~1/día, sin thrash), enferma ocasionalmente, obedece susurros con sesgo, catch-up y save/load correctos, contexto IA ~3.000 chars tras un año. **27/27 tests en verde** (`npm test`).
+
+## 12. Ambiente: el mundo vive solo
+
+`src/world/ambience.ts` — la pieza que hace que "los datos cambien con el pasar
+del tiempo sin reaccionar ni hacer nada".
+
+**Indicadores derivantes** (un tick por hora simulada, también en catch-up):
+- `animoCastillo` −100..100: deriva a 0 (×0.995/h), los eventos lo empujan.
+- `rumorMercado`, `tensionCallejera`, `presenciaDivina` 0..100: decaen solos
+  (1.2/0.8/0.4 por hora) y los eventos los levantan.
+- `weather`: cadena de estados (despejado ⇄ nublado, lluvia → tormenta → lluvia,
+  niebla → nublado) con transiciones por dado; `tormenta`/`lluvia`/`niebla`
+  drenan confort ×1.6/×1.3/×1.15 mientras duren.
+- Los precios reaccionan: `precio = base × (1 + tensión/500 − ánimo/800)`.
+
+**Eventos de mundo** (15 tipos, dados por hora según condiciones): rumores,
+fiestas, robos, visitas nobiliarias, presagios nocturnos, tormentas, nieblas,
+precios buenos/malos, predicadores, peleas de taberna, niños jugando,
+castigos en el patio, susurros espirituales. Cada evento:
+1. Empuja los indicadores del mundo (siempre).
+2. Si el humano está dentro de su alcance (`reach: "all" | localizaciones`),
+   le aplica emociones y estrés — el mundo le toca sin que nadie actúe.
+3. Entra en la crónica con carga emocional (y en el marco memorial si pesa).
+
+El catálogo es declarativo y es el **puerto exacto de la IA de mundo**: el
+modelo propondrá eventos/opciones/escenas aquí; el humano nunca es manejado
+por la IA — decide solo con sus estadísticas, pensamientos y el mundo que le
+toca. La deidad solo susurra.
+
+## 13. Servidor e interfaz viva
+
+- `src/server.ts`: node:http sin dependencias, solo loopback (127.0.0.1:6171).
+  Tick cada segundo real (⏸/×1 canónica/×10/×60), estado completo por SSE
+  (`/api/stream`), `/api/whisper`, `/api/speed`, `/api/skip`, `/api/save`.
+  Autosave cada 60 s y en SIGINT; catch-up real al arrancar.
+- `web/index.html`: una sola página sin framework. Paleta Wayward: piedra
+  oscura (#1c1917/#292524), ámbar (#f59e0b) para lo humano y vivo, glow morado
+  (#7c3aed) para el panel del vínculo divino, verde esmeralda/rojo para
+  bien/mal, Inter + JetBrains Mono para números. Tres columnas: humano (barras
+  con transición suave — se ven cambiar sin tocar nada), crónica viva, mundo +
+  deidad.

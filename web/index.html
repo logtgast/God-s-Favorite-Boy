@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#1c1917" />
+<title>God's Favorite Boy — el mundo está vivo</title>
+<style>
+  :root {
+    --stone-950: #1c1917;
+    --stone-900: #292524;
+    --stone-800: #44403c;
+    --stone-600: #78716c;
+    --stone-400: #a8a29e;
+    --stone-200: #e7e5e4;
+    --amber: #f59e0b;
+    --amber-deep: #b45309;
+    --amber-dark: #78350f;
+    --red-glow: #7f1d1d99;
+    --red-dark: #450a0a;
+    --purple: #7c3aed;
+    --purple-glow: #7c3aed4d;
+    --purple-deep: #4c1d95b3;
+    --green: #10b981;
+    --green-deep: #047857cc;
+    --blue: #1e3a8a99;
+    --rose: #be123ccc;
+    --mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background:
+      radial-gradient(1200px 600px at 70% -10%, #29252480 0%, transparent 60%),
+      radial-gradient(900px 500px at 10% 110%, #451a0366 0%, transparent 55%),
+      var(--stone-950);
+    color: var(--stone-200);
+    font-family: Inter, -apple-system, "Segoe UI", sans-serif;
+    min-height: 100vh;
+    font-size: 14px;
+  }
+  header {
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    padding: 14px 22px; border-bottom: 1px solid var(--stone-800);
+    background: #000c; position: sticky; top: 0; z-index: 10;
+  }
+  header h1 {
+    font-size: 15px; letter-spacing: 2px; color: var(--amber); font-weight: 700;
+    text-shadow: 0 0 14px #f59e0b66; text-transform: uppercase;
+  }
+  header h1 small { color: var(--stone-400); letter-spacing: 0; text-transform: none; font-weight: 400; }
+  .clock { font-family: var(--mono); font-size: 18px; color: var(--stone-200); }
+  .clock b { color: var(--amber); }
+  .weather { color: var(--stone-400); font-size: 13px; }
+  .speed { margin-left: auto; display: flex; gap: 6px; }
+  .speed button, .actions button {
+    background: #292524cc; color: var(--stone-400); border: 1px solid var(--stone-800);
+    padding: 6px 12px; border-radius: 6px; cursor: pointer; font-family: var(--mono); font-size: 12px;
+    transition: all .15s;
+  }
+  .speed button.active { color: var(--amber); border-color: var(--amber-deep); box-shadow: 0 0 10px #f59e0b33; }
+  .speed button:hover, .actions button:hover { color: var(--stone-200); border-color: var(--stone-600); }
+  main {
+    display: grid; grid-template-columns: 340px 1fr 360px; gap: 16px;
+    padding: 16px 22px; max-width: 1500px; margin: 0 auto;
+  }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  .panel {
+    background: #292524cc; border: 1px solid #44403c66; border-radius: 10px;
+    padding: 16px; backdrop-filter: blur(4px);
+  }
+  .panel h2 {
+    font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--stone-400);
+    margin-bottom: 12px; border-bottom: 1px solid #44403c66; padding-bottom: 8px;
+  }
+  .panel h2 b { color: var(--amber); }
+  .action-card {
+    background: #451a0366; border: 1px solid var(--amber-dark); border-radius: 8px; padding: 12px; margin-bottom: 14px;
+  }
+  .action-card .label { color: var(--amber); font-weight: 600; }
+  .action-card .loc { color: var(--stone-400); font-size: 12px; margin-top: 2px; }
+  .progress { height: 4px; background: #000c; border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  .progress > div { height: 100%; background: var(--amber); box-shadow: 0 0 8px #f59e0b88; transition: width .9s linear; }
+  .bar-row { display: grid; grid-template-columns: 70px 1fr 38px; gap: 8px; align-items: center; margin: 7px 0; }
+  .bar-row .name { color: var(--stone-400); font-size: 12px; }
+  .bar-row .num { font-family: var(--mono); font-size: 12px; color: var(--stone-400); text-align: right; }
+  .bar { height: 9px; background: #000c; border-radius: 5px; overflow: hidden; border: 1px solid #44403c33; }
+  .bar > div { height: 100%; border-radius: 5px; transition: width 1s linear, background 1s; }
+  .bar.good > div { background: var(--green-deep); box-shadow: 0 0 6px #10b98155; }
+  .bar.mid  > div { background: #b45309b3; box-shadow: 0 0 6px #f59e0b44; }
+  .bar.bad  > div { background: var(--red-glow); box-shadow: 0 0 6px #be123c55; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip {
+    font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid;
+  }
+  .chip.pos { color: #6ee7b7; border-color: var(--green-deep); background: #04785733; }
+  .chip.neg { color: #fda4af; border-color: var(--rose); background: #450a0a66; }
+  .money { font-family: var(--mono); color: var(--amber); font-size: 13px; }
+  .crisis { color: #fda4af !important; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .55; } }
+  #cronica { display: flex; flex-direction: column; gap: 7px; max-height: calc(100vh - 220px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--stone-800) transparent; }
+  .ev {
+    padding: 9px 12px; border-radius: 7px; background: #000000b3; border-left: 3px solid var(--stone-800);
+    font-size: 13px; line-height: 1.45; animation: fadeIn .5s;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } }
+  .ev .t { font-family: var(--mono); font-size: 11px; color: var(--stone-600); margin-right: 6px; }
+  .ev.world { border-left-color: var(--amber); background: #78350f33; }
+  .ev.social.pos { border-left-color: var(--green); }
+  .ev.social.neg { border-left-color: var(--rose); }
+  .ev.health.neg, .ev.death { border-left-color: var(--red-glow); background: #450a0a66; }
+  .ev.deity { border-left-color: var(--purple); background: var(--purple-glow); }
+  .ev.skill { border-left-color: var(--blue); }
+  .meters { margin-bottom: 6px; }
+  .meter .name { display: flex; justify-content: space-between; font-size: 12px; color: var(--stone-400); margin-bottom: 3px; }
+  .meter .name b { font-family: var(--mono); color: var(--stone-200); }
+  .diverge { height: 9px; background: #000c; border-radius: 5px; border: 1px solid #44403c33; position: relative; overflow: hidden; }
+  .diverge .zero { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #44403c66; }
+  .diverge > div { position: absolute; top: 0; bottom: 0; transition: all 1s; }
+  .deity-panel { border-color: var(--purple-deep); box-shadow: 0 0 24px var(--purple-glow); }
+  .deity-panel h2 b { color: #c4b5fd; }
+  .belief {
+    font-style: italic; color: #c4b5fd; background: #4c1d95b3; border: 1px solid var(--purple-deep);
+    border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; margin-bottom: 12px;
+  }
+  .belief small { display: block; color: var(--stone-400); font-style: normal; margin-top: 6px; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; }
+  .whisper-box { display: flex; gap: 8px; }
+  .whisper-box input {
+    flex: 1; background: #000c; border: 1px solid var(--purple-deep); color: var(--stone-200);
+    padding: 9px 12px; border-radius: 7px; font-size: 13px; outline: none; font-family: Inter, sans-serif;
+  }
+  .whisper-box input:focus { border-color: var(--purple); box-shadow: 0 0 12px var(--purple-glow); }
+  .whisper-box button {
+    background: var(--purple-deep); color: #ede9fe; border: 1px solid var(--purple); border-radius: 7px;
+    padding: 0 16px; cursor: pointer; font-weight: 600; transition: all .15s;
+  }
+  .whisper-box button:hover { background: var(--purple); box-shadow: 0 0 16px var(--purple-glow); }
+  .charcount { text-align: right; font-family: var(--mono); font-size: 11px; color: var(--stone-600); margin-top: 4px; }
+  .charcount.over { color: #fda4af; }
+  .actions { display: flex; gap: 6px; margin-top: 12px; }
+  .tag-line { color: var(--stone-600); font-size: 11px; margin-top: 14px; line-height: 1.5; }
+  .dead-veil {
+    position: fixed; inset: 0; background: #000000e6; display: flex; align-items: center; justify-content: center;
+    z-index: 100; flex-direction: column; gap: 12px; text-align: center;
+  }
+  .dead-veil h1 { color: #fda4af; letter-spacing: 3px; font-size: 22px; text-shadow: 0 0 30px #7f1d1d; }
+  .dead-veil p { color: var(--stone-400); max-width: 480px; line-height: 1.6; }
+  .conns { color: var(--green); font-size: 11px; font-family: var(--mono); }
+</style>
+</head>
+<body>
+<header>
+  <h1>God's Favorite Boy <small>· el mundo está vivo</small></h1>
+  <span class="clock" id="clock">—</span>
+  <span class="weather" id="weather">—</span>
+  <span class="conns" id="conns"></span>
+  <div class="speed" id="speed">
+    <button data-s="pausa">⏸ pausa</button>
+    <button data-s="x1">×1</button>
+    <button data-s="x10" class="active">×10</button>
+    <button data-s="x60">×60</button>
+  </div>
+  <div class="actions">
+    <button id="skip-h">+1h</button>
+    <button id="skip-d">+1día</button>
+    <button id="save">guardar</button>
+  </div>
+</header>
+
+<main>
+  <section class="panel" id="panel-humano">
+    <h2><b id="h-name">—</b> · <span id="h-edad"></span> · <span id="h-prof"></span></h2>
+    <div class="action-card" id="action-card">
+      <div class="label" id="a-label">—</div>
+      <div class="loc" id="a-loc">—</div>
+      <div class="progress"><div id="a-progress" style="width:0%"></div></div>
+    </div>
+    <div id="bars"></div>
+    <div class="chips" id="emotions"></div>
+    <div class="chips" id="conds"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Crónica · <span style="text-transform:none;letter-spacing:0">lo que ocurre sin que nadie lo ordene</span></h2>
+    <div id="cronica"></div>
+  </section>
+
+  <section>
+    <div class="panel" style="margin-bottom:16px">
+      <h2>El <b>mundo</b> respira solo</h2>
+      <div class="meter"><div class="name"><span>Clima</span><b id="m-clima">—</b></div></div>
+      <div class="meter"><div class="name"><span>Estación</span><b id="m-estacion">—</b></div></div>
+      <div class="meter"><div class="name"><span>Ánimo del castillo</span><b id="m-animo-n">—</b></div>
+        <div class="diverge"><div class="zero"></div><div id="m-animo"></div></div></div>
+      <div class="meter"><div class="name"><span>Rumores del mercado</span><b id="m-rumor-n">—</b></div>
+        <div class="bar"><div id="m-rumor"></div></div></div>
+      <div class="meter"><div class="name"><span>Tensión callejera</span><b id="m-tension-n">—</b></div>
+        <div class="bar"><div id="m-tension"></div></div></div>
+      <div class="meter"><div class="name"><span>Presencia divina</span><b id="m-presencia-n">—</b></div>
+        <div class="bar"><div id="m-presencia"></div></div></div>
+      <div class="meter"><div class="name"><span>Precio del pan</span><b id="m-pan" class="money">—</b></div></div>
+    </div>
+
+    <div class="panel deity-panel">
+      <h2>El <b>vínculo</b> · voz de la deidad</h2>
+      <div class="belief" id="belief">—<small>lo que el humano cree que quieres</small></div>
+      <div class="bar-row"><span class="name">confianza</span>
+        <div class="diverge"><div class="zero"></div><div id="d-trust"></div></div><span class="num" id="d-trust-n">—</span></div>
+      <div class="bar-row"><span class="name">devoción</span>
+        <div class="bar"><div id="d-devocion"></div></div><span class="num" id="d-devocion-n">—</span></div>
+      <div class="whisper-box">
+        <input id="whisper" maxlength="60" placeholder="susurra…" autocomplete="off" />
+        <button id="send">enviar</button>
+      </div>
+      <div class="charcount"><span id="cc">0</span>/<span id="cclim">30</span> — susurros aceptados: <span id="wcount">0</span></div>
+      <div class="tag-line">El humano decide por sí mismo: sus estadísticas, pensamientos y el mundo que le toca vivir. La voz solo inclina; nunca controla.</div>
+    </div>
+  </section>
+</main>
+
+<script>
+const NEED_LABELS = { hambre: "hambre", sed: "sed", energia: "energía", higiene: "higiene", social: "social", ocio: "ocio", libido: "libido", confort: "confort" };
+const NEED_ORDER = ["hambre", "sed", "energia", "higiene", "social", "ocio", "libido", "confort"];
+const $ = (id) => document.getElementById(id);
+let lastCronicaKey = "";
+let paused = false;
+
+function barClass(v) { return v > 60 ? "good" : v >= 30 ? "mid" : "bad"; }
+function setBar(id, v) {
+  const el = $(id);
+  el.style.width = Math.max(0, Math.min(100, v)) + "%";
+  el.parentElement.className = "bar " + barClass(v);
+}
+function setDiverge(id, v) {
+  const el = $(id);
+  const half = 50;
+  if (v >= 0) { el.style.left = half + "%"; el.style.width = (v / 2) + "%"; el.style.background = "#047857cc"; el.style.boxShadow = "0 0 6px #10b98155"; }
+  else { el.style.width = (-v / 2) + "%"; el.style.left = (half + v / 2) + "%"; el.style.background = "#be123ccc"; el.style.boxShadow = "0 0 6px #be123c55"; }
+}
+
+function render(s) {
+  $("clock").innerHTML = `Día <b>${s.day + 1}</b> · <b>${String(s.hour).padStart(2,"0")}:${String(s.minute).padStart(2,"0")}</b>`;
+  $("weather").textContent = `🌙 ${s.mundo.clima} · ${s.mundo.estacion}`.replace("🌙", s.mundo.clima === "despejado" ? "☀" : s.mundo.clima === "lluvia" ? "🌧" : s.mundo.clima === "tormenta" ? "⛈" : s.mundo.clima === "niebla" ? "🌫" : "☁");
+  $("h-name").textContent = s.humano.nombre;
+  $("h-edad").textContent = s.humano.edad + " años";
+  $("h-prof").textContent = s.humano.profesion ? s.humano.profesion.replace(/_/g, " ") : "sin oficio";
+  $("h-prof").className = s.humano.profesion ? "money" : "";
+
+  if (s.humano.accion) {
+    $("a-label").textContent = s.humano.accion.label;
+    $("a-progress").style.width = (s.humano.accion.progress * 100).toFixed(1) + "%";
+  } else {
+    $("a-label").textContent = "Decidiendo…";
+    $("a-progress").style.width = "0%";
+  }
+  $("a-loc").textContent = s.humano.localizacion;
+
+  const bars = $("bars");
+  if (bars.children.length === 0) {
+    for (const k of NEED_ORDER) {
+      const row = document.createElement("div");
+      row.className = "bar-row";
+      row.innerHTML = `<span class="name">${NEED_LABELS[k]}</span><div class="bar"><div id="need-${k}"></div></div><span class="num" id="needn-${k}"></span>`;
+      bars.appendChild(row);
+    }
+    for (const [k, label] of [["salud","salud"],["estres","estrés"]]) {
+      const row = document.createElement("div");
+      row.className = "bar-row";
+      row.innerHTML = `<span class="name">${label}</span><div class="bar"><div id="need-${k}"></div></div><span class="num" id="needn-${k}"></span>`;
+      bars.appendChild(row);
+    }
+  }
+  for (const k of NEED_ORDER) {
+    const v = s.humano.necesidades[k];
+    setBar("need-" + k, v);
+    $("needn-" + k).textContent = v.toFixed(0);
+    $("needn-" + k).classList.toggle("crisis", v < 15);
+  }
+  setBar("need-salud", s.humano.salud);
+  $("needn-salud").textContent = s.humano.salud.toFixed(0);
+  setBar("need-estres", s.humano.estres);
+  $("needn-estres").textContent = s.humano.estres.toFixed(0);
+  $("needn-estres").classList.toggle("crisis", s.humano.estres > 80);
+
+  const emos = Object.entries(s.humano.emociones || {});
+  $("emotions").innerHTML = emos.length === 0 ? "" :
+    emos.map(([k, v]) => `<span class="chip ${v > 0 ? "pos" : "neg"}">${k} ${(v > 0 ? "+" : "")}${Number(v).toFixed(0)}</span>`).join("");
+  $("conds").innerHTML = (s.humano.condiciones || []).map((c) => `<span class="chip neg">${c}</span>`).join("");
+
+  $("m-clima").textContent = s.mundo.clima;
+  $("m-estacion").textContent = s.mundo.estacion;
+  setDiverge("m-animo", s.mundo.animo_castillo);
+  $("m-animo-n").textContent = s.mundo.animo_castillo.toFixed(0);
+  setBar("m-rumor", s.mundo.rumor_mercado); $("m-rumor").parentElement.className = "bar mid";
+  $("m-rumor-n").textContent = s.mundo.rumor_mercado.toFixed(0);
+  setBar("m-tension", s.mundo.tension_callejera); $("m-tension").parentElement.className = "bar bad";
+  $("m-tension-n").textContent = s.mundo.tension_callejera.toFixed(0);
+  setBar("m-presencia", s.mundo.presencia_divina); $("m-presencia").parentElement.className = "bar good";
+  $("m-presencia-n").textContent = s.mundo.presencia_divina.toFixed(0);
+  $("m-pan").textContent = s.mundo.precio_pan.toFixed(2) + " monedas";
+
+  $("belief").innerHTML = `“${s.deidad.creencia}”<small>lo que el humano cree que quieres</small>`;
+  setDiverge("d-trust", s.deidad.confianza);
+  $("d-trust-n").textContent = s.deidad.confianza.toFixed(0);
+  const dev = $("d-devocion"); dev.style.width = s.deidad.devocion + "%"; dev.style.background = "#7c3aed"; dev.style.boxShadow = "0 0 8px #7c3aed88";
+  $("d-devocion-n").textContent = s.deidad.devocion.toFixed(0);
+  $("wcount").textContent = s.deidad.susurros;
+  $("cclim").textContent = s.deidad.limite;
+
+  const key = (s.cronica[0] || "") + "|" + s.cronica.length;
+  if (key !== lastCronicaKey) {
+    lastCronicaKey = key;
+    const feed = $("cronica");
+    const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+    feed.innerHTML = s.cronica.slice().reverse().map((line) => {
+      let cls = "ev";
+      const isWorld = /\[(world)\]/.test(line);
+      const isDeity = /\[(deity)\]/.test(line);
+      const isSkill = /\[(skill|goal)\]/.test(line);
+      const isHealth = /\[(health)\]/.test(line) && /(fiebre|resaca|dependencia|muerto|colapso)/i.test(line);
+      const isDeath = /\[(death)\]/.test(line);
+      if (isWorld) cls += " world";
+      else if (isDeity) cls += " deity";
+      else if (isSkill) cls += " skill";
+      else if (isDeath || isHealth) cls += " health neg";
+      else if (/(discutido|murió|perdió|no pudo)/i.test(line)) cls += " social neg";
+      else if (/(buen rato|ganó|jura)/i.test(line)) cls += " social pos";
+      return `<div class="${cls}">${line}</div>`;
+    }).join("");
+    if (nearBottom) feed.scrollTop = 0;
+  }
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  return r.json();
+}
+
+$("speed").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#speed button").forEach((x) => x.classList.remove("active"));
+  b.classList.add("active");
+  post("/api/speed", { speed: b.dataset.s });
+  paused = b.dataset.s === "pausa";
+});
+$("skip-h").onclick = () => post("/api/skip", { minutes: 60 });
+$("skip-d").onclick = () => post("/api/skip", { minutes: 1440 });
+$("save").onclick = () => post("/api/save");
+
+const input = $("whisper");
+input.addEventListener("input", () => { $("cc").textContent = input.value.length; $("cc").parentElement.classList.toggle("over", input.value.length > Number($("cclim").textContent)); });
+input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+$("send").onclick = send;
+async function send() {
+  const text = input.value.trim();
+  if (!text) return;
+  const r = await post("/api/whisper", { text });
+  input.value = ""; $("cc").textContent = "0";
+  const feed = $("cronica");
+  const msg = document.createElement("div");
+  msg.className = "ev deity";
+  msg.innerHTML = `<span class="t">ahora</span> Susurro ${r.accepted ? "recibido" : "rechazado"}: “${text}”${r.reason ? " — " + r.reason : ""}`;
+  feed.prepend(msg);
+}
+
+const es = new EventSource("/api/stream");
+let n = 0;
+es.onmessage = (e) => { n++; $("conns").textContent = `● vivo (${n})`; render(JSON.parse(e.data)); };
+es.onerror = () => { $("conns").textContent = "○ reconectando…"; };
+</script>
+</body>
+</html>

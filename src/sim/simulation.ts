@@ -19,6 +19,8 @@ import { gainSkillXp, addStudyHours, findProfession, PROFESSIONS, professionElig
 import { createPersonality } from "../human/personality.ts";
 import type { Goal, Tag } from "../human/personality.ts";
 import { bumpRelation, applyRelationEvent, normalizeRelation, createReputation, NPCS, findLocation } from "../world/world.ts";
+import { createAmbience, tickAmbience, WEATHER_COMFORT_DRAIN } from "../world/ambience.ts";
+import type { AmbientState } from "../world/ambience.ts";
 import type { Relations, Reputation } from "../world/world.ts";
 import { createEconomy, pay, earn } from "../world/economy.ts";
 import type { EconomyState } from "../world/economy.ts";
@@ -37,7 +39,13 @@ export interface WorldState {
   econ: EconomyState;
   log: EventLog;
   habitCounts: Record<string, number>;
-  lastDailyTick: number; // día del último mantenimiento diario
+  lastDailyTick: number;
+  ambience: AmbientState;
+  lastAmbienceHour: number; // día del último mantenimiento diario
+  /** Ambiente del mundo: vive solo con el paso del tiempo. */
+  ambience: AmbientState;
+  /** Hora de juego del último tick de ambiente. */
+  lastAmbienceHour: number;
   deityWhisperHistory: Array<{ t: number; text: string; reception: number }>;
   /** Sesgo de decisión del último susurro pendiente de consumir. */
   whisperBias: Record<string, number> | null;
@@ -87,6 +95,8 @@ export function createWorld(opts: WorldCreationOptions): WorldState {
     log: new EventLog(),
     habitCounts: {},
     lastDailyTick: -1,
+    ambience: createAmbience(),
+    lastAmbienceHour: -1,
     deityWhisperHistory: [],
     whisperBias: null,
   };
@@ -115,6 +125,8 @@ export interface Snapshot {
   log: EventLog;
   habitCounts: Record<string, number>;
   lastDailyTick: number;
+  ambience: AmbientState;
+  lastAmbienceHour: number;
   deityWhisperHistory: WorldState["deityWhisperHistory"];
   whisperBias: Record<string, number> | null;
 }
@@ -131,6 +143,8 @@ export function saveWorld(w: WorldState): string {
     log: w.log,
     habitCounts: w.habitCounts,
     lastDailyTick: w.lastDailyTick,
+    ambience: w.ambience,
+    lastAmbienceHour: w.lastAmbienceHour,
     deityWhisperHistory: w.deityWhisperHistory,
     whisperBias: w.whisperBias,
   };
@@ -161,6 +175,8 @@ export function loadWorld(json: string): WorldState {
     log,
     habitCounts: snap.habitCounts,
     lastDailyTick: snap.lastDailyTick,
+    ambience: snap.ambience ?? createAmbience(),
+    lastAmbienceHour: snap.lastAmbienceHour ?? -1,
     deityWhisperHistory: snap.deityWhisperHistory,
     whisperBias: snap.whisperBias ?? null,
     // La RNG se re-siembra con el reloj: el pasado ya está registrado en el log
@@ -598,6 +614,11 @@ export function step(w: WorldState, minutes: number): void {
         h.needs[key] = Math.max(0, Math.min(100, h.needs[key] + (v ?? 0) * hours));
       }
     }
+    // El clima del mundo drena el confort del humano.
+    if (h.currentAction && h.currentAction.id !== "esperar") {
+      const weatherDrain = WEATHER_COMFORT_DRAIN[w.ambience.weather];
+      if (weatherDrain > 1) drainMult.confort = (drainMult.confort ?? 1) * weatherDrain;
+    }
     decayEmotions(h.emotions, slice / 60);
     for (const a of h.personality.addictions) a.hoursSinceIndulgence += slice / 60;
 
@@ -615,8 +636,15 @@ export function step(w: WorldState, minutes: number): void {
     if (impulses.alegriaDrainPerHour > 0) addEmotion(h.emotions, "alegria", -impulses.alegriaDrainPerHour * hours);
     if (impulses.desperate) h.stress = Math.min(100, h.stress + 2 * hours);
 
+    const prevT = w.clock.t;
     w.clock.advance(slice);
     remaining -= slice;
+
+    // Ambiente: un tick por cada hora simulada cruzada. El mundo vive solo.
+    const hoursCrossed = Math.floor(w.clock.t / 60) - Math.floor(prevT / 60);
+    for (let i = 0; i < hoursCrossed; i++) {
+      tickAmbience(w as unknown as Parameters<typeof tickAmbience>[0]);
+    }
 
     // Acción en curso: ¿termina dentro de este avance?
     if (h.currentAction) {

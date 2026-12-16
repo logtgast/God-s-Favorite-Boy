@@ -27,5 +27,14 @@ if [ "$PAYLOAD_SHA" != "$INSTALLED_SHA" ]; then
   printf '%s' "$PAYLOAD_SHA" > "$INSTALL_DIR/.payload.sha"
 fi
 
-exec "$NODE_BIN" "$INSTALL_DIR/src/interactive.ts" "$@"
+# Modo web (por defecto): servidor con interfaz viva; --cli: consola clásica.
+if [ "${1:-}" = "--cli" ]; then
+  shift
+  exec "$NODE_BIN" "$INSTALL_DIR/src/interactive.ts" "$@"
+fi
+# Intenta abrir el navegador con el mundo (falla en silencio si no hay GUI).
+if command -v xdg-open >/dev/null 2>&1; then
+  (sleep 2 && xdg-open "http://127.0.0.1:${PORT:-6171}" >/dev/null 2>&1) &
+fi
+exec "$NODE_BIN" "$INSTALL_DIR/src/server.ts" "$@"
 exit 0
