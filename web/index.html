@@ -145,6 +145,26 @@
   .dead-veil h1 { color: #fda4af; letter-spacing: 3px; font-size: 22px; text-shadow: 0 0 30px #7f1d1d; }
   .dead-veil p { color: var(--stone-400); max-width: 480px; line-height: 1.6; }
   .conns { color: var(--green); font-size: 11px; font-family: var(--mono); }
+  .chat { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; margin-top: 12px; }
+  .chat .line { display: flex; }
+  .chat .line.deidad { justify-content: flex-end; }
+  .chat .bubble { max-width: 82%; padding: 7px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.5; border: 1px solid #44403c; background: var(--stone-800); color: var(--stone-200); }
+  .chat .line.deidad .bubble { border-color: #6d28d9; background: #2e1065; color: #ddd6fe; box-shadow: 0 0 10px #7c3aed33; border-bottom-right-radius: 3px; }
+  .chat .line.humano .bubble { border-bottom-left-radius: 3px; }
+  .chat .bubble .meta { display: block; font-size: 9.5px; font-family: var(--mono); color: var(--stone-500); margin-bottom: 3px; letter-spacing: 0.5px; }
+  .chat .line.humano.pensamiento .bubble { font-style: italic; color: var(--stone-400); background: transparent; border-style: dashed; }
+  .chat .line.humano.oracion .bubble { border-color: #b45309; background: #451a03; color: #fde68a; }
+  .chat .line.humano.murmullo .bubble { opacity: 0.8; }
+  .chat .empty { color: var(--stone-600); font-size: 11.5px; font-style: italic; text-align: center; padding: 14px 0; }
+  .mapa .zona { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-left: 2px solid transparent; font-size: 12.5px; color: var(--stone-400); }
+  .mapa .zona.actual { border-left-color: var(--amber); background: #f59e0b0f; color: var(--stone-100); }
+  .mapa .zona.actual .nombre::after { content: " · estás aquí"; color: var(--amber); font-size: 10.5px; font-family: var(--mono); }
+  .mapa .zona .nombre { min-width: 140px; color: inherit; }
+  .mapa .zona .desc { flex: 1; font-size: 11px; color: var(--stone-500); }
+  .mapa .zona .km { font-family: var(--mono); font-size: 10.5px; color: var(--stone-500); }
+  .mapa .zona .peligro { font-family: var(--mono); font-size: 10px; }
+  .mapa .zona .peligro.p0 { color: var(--green); } .mapa .zona .peligro.p1, .mapa .zona .peligro.p2 { color: var(--stone-400); }
+  .mapa .zona .peligro.p3 { color: var(--amber); } .mapa .zona .peligro.p4 { color: #fb923c; } .mapa .zona .peligro.p5 { color: var(--red); }
 </style>
 </head>
 <body>
@@ -200,6 +220,11 @@
       <div class="meter"><div class="name"><span>Precio del pan</span><b id="m-pan" class="money">—</b></div></div>
     </div>
 
+    <div class="panel mapa" id="mapa-panel">
+      <h2>El <b>mundo</b> · dónde puede ir</h2>
+      <div id="mapa"></div>
+    </div>
+
     <div class="panel deity-panel">
       <h2>El <b>vínculo</b> · voz de la deidad</h2>
       <div class="belief" id="belief">—<small>lo que el humano cree que quieres</small></div>
@@ -212,6 +237,7 @@
         <button id="send">enviar</button>
       </div>
       <div class="charcount"><span id="cc">0</span>/<span id="cclim">30</span> — susurros aceptados: <span id="wcount">0</span></div>
+      <div class="chat" id="chat"><div class="empty">aún no hay palabras entre vosotros…</div></div>
       <div class="tag-line">El humano decide por sí mismo: sus estadísticas, pensamientos y el mundo que le toca vivir. La voz solo inclina; nunca controla.</div>
     </div>
   </section>
@@ -222,6 +248,7 @@ const NEED_LABELS = { hambre: "hambre", sed: "sed", energia: "energía", higiene
 const NEED_ORDER = ["hambre", "sed", "energia", "higiene", "social", "ocio", "libido", "confort"];
 const $ = (id) => document.getElementById(id);
 let lastCronicaKey = "";
+let lastChatKey = "";
 let paused = false;
 
 function barClass(v) { return v > 60 ? "good" : v >= 30 ? "mid" : "bad"; }
@@ -305,6 +332,34 @@ function render(s) {
   $("d-devocion-n").textContent = s.deidad.devocion.toFixed(0);
   $("wcount").textContent = s.deidad.susurros;
   $("cclim").textContent = s.deidad.limite;
+
+  const KIND_LABEL = { susurro: "susurro de la deidad", respuesta: "te responde", pensamiento: "pensamiento", murmullo: "murmullo", oracion: "oración" };
+  const chat = $("chat");
+  const dlg = s.dialogo || [];
+  const chatKey = dlg.length ? dlg[dlg.length-1].t + "|" + dlg.length : "";
+  if (chatKey !== lastChatKey) {
+    lastChatKey = chatKey;
+    chat.innerHTML = dlg.length === 0 ? '<div class="empty">aún no hay palabras entre vosotros…</div>' :
+      dlg.map((d) => {
+        const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 60;
+        const cls = `line ${d.who} ${d.kind}`;
+        const html = `<div class="${cls}"><div class="bubble"><span class="meta">${KIND_LABEL[d.kind] || d.kind} · ${d.fecha}</span>${d.text}</div></div>`;
+        if (nearBottom) requestAnimationFrame(() => { chat.scrollTop = chat.scrollHeight; });
+        return html;
+      }).join("");
+  }
+
+  const mapa = $("mapa");
+  if (s.mapa && mapa.children.length === 0) {
+    mapa.innerHTML = s.mapa.zonas.map((z) =>
+      `<div class="zona" data-zona="${z.id}"><span class="nombre">${z.nombre}</span><span class="desc">${z.descripcion}</span><span class="km">${z.km} km</span><span class="peligro p${z.peligro}">${"▲".repeat(Math.max(1, z.peligro))}</span></div>`
+    ).join("");
+  }
+  if (s.mapa) {
+    mapa.querySelectorAll(".zona").forEach((el) => el.classList.toggle("actual", el.dataset.zona === s.mapa.actual));
+    const act = mapa.querySelector(".zona.actual");
+    if (act) act.scrollIntoView({ block: "nearest" });
+  }
 
   const key = (s.cronica[0] || "") + "|" + s.cronica.length;
   if (key !== lastCronicaKey) {

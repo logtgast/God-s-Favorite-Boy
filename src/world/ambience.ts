@@ -52,6 +52,12 @@ export const WEATHER_COMFORT_DRAIN: Record<Weather, number> = {
 interface WorldEventDef {
   id: string;
   description: string;
+  /**
+   * "scripted" = evento regido por reglas fijas (clima, economía, casa).
+   * "emergent" = evento social/espiritual que la IA (capa futura) podrá
+   * reescribir, encadenar o sustituir. El resto del motor no distingue.
+   */
+  mode: "scripted" | "emergent";
   /** Probabilidad base por hora de tick de ambiente (dado por hora). */
   chance: (a: AmbientState, hourOfDay: number, season: Season) => number;
   /** Dónde le llega al humano; "all" = en todo el mapa (clima, presagios). */
@@ -70,9 +76,10 @@ interface WorldEventDef {
   charge?: number;
 }
 
-const EVENTS: WorldEventDef[] = [
+export const EVENTS: WorldEventDef[] = [
   {
     id: "rumor_escandaloso",
+    mode: "emergent",
     description: "Corre un rumor escandaloso sobre un noble de la casa; el mercado no habla de otra cosa.",
     chance: (a) => 0.02 + a.rumorMercado / 4000,
     reach: ["mercado_este", "taberna_gamusino", "plaza_rio"],
@@ -82,6 +89,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "fiesta_improvisada",
+    mode: "emergent",
     description: "Músicos ambulantes montan una fiesta improvisada; hay baile y vino barato.",
     chance: (_a, h) => (h >= 17 && h <= 22 ? 0.03 : 0.004),
     reach: ["plaza_rio", "taberna_gamusino", "mercado_este"],
@@ -91,6 +99,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "robo_en_el_mercado",
+    mode: "emergent",
     description: "Han robado en el mercado a plena luz; los guardias interrogan a los vendedores.",
     chance: (a) => 0.015 + a.tensionCallejera / 3000,
     reach: ["mercado_este"],
@@ -101,6 +110,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "visita_nobiliaria",
+    mode: "scripted",
     description: "Una comitiva nobiliaria llega al castillo; los sirvientes corren puliendo todo.",
     chance: (_a, h) => (h >= 8 && h <= 14 ? 0.012 : 0.002),
     reach: ["castillo_zeal", "cuartos_servicio"],
@@ -111,6 +121,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "presagio_en_el_cielo",
+    mode: "emergent",
     description: "Una luz extraña cruza el cielo de noche; los supersticiosos murmuran presagios.",
     chance: (_a, h) => (h >= 0 && h <= 4 ? 0.015 : 0),
     reach: "all",
@@ -120,6 +131,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "tormenta_rompe",
+    mode: "scripted",
     description: "Una tormenta rompe contra los tejados; el agua entra por todas partes.",
     chance: (a, _h, s) => (a.weather === "nublado" ? (s === "invierno" ? 0.06 : 0.035) : 0),
     reach: "all",
@@ -130,6 +142,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "niebla_espesa",
+    mode: "scripted",
     description: "Una niebla espesa cubre las calles; se camina a tientas.",
     chance: (a, _h, s) => (a.weather === "nublado" && s !== "verano" ? 0.04 : 0.008),
     reach: "all",
@@ -139,6 +152,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "precios_buenos",
+    mode: "scripted",
     description: "Ha llegado una caravana con grano barato; los precios caen por unos días.",
     chance: () => 0.01,
     reach: "all",
@@ -148,6 +162,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "escasez_cara",
+    mode: "scripted",
     description: "Escasez de harina: el pan sube y las malas lenguas también.",
     chance: (_a, _h, s) => (s === "invierno" ? 0.025 : 0.012),
     reach: "all",
@@ -158,6 +173,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "predicador_ardiente",
+    mode: "emergent",
     description: "Un predicador ardiente jutga a los pecadores en la plaza; la multitud se divide.",
     chance: (_a, h) => (h >= 9 && h <= 17 ? 0.012 : 0.002),
     reach: ["plaza_rio", "mercado_este", "santuario_mayor"],
@@ -167,6 +183,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "peleas_taberna",
+    mode: "emergent",
     description: "Las peleas estallan en la taberna; sillas volando y guardias al acecho.",
     chance: (a, h) => (h >= 19 ? 0.02 + a.tensionCallejera / 2500 : 0),
     reach: ["taberna_gamusino"],
@@ -177,6 +194,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "ninos_jugando",
+    mode: "emergent",
     description: "Los niños juegan a los caballeros en la plaza; por un rato el mundo pesa menos.",
     chance: (_a, h) => (h >= 10 && h <= 17 ? 0.025 : 0),
     reach: ["plaza_rio"],
@@ -186,6 +204,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "sirviente_castigado",
+    mode: "scripted",
     description: "Azotan a un sirviente en el patio; la casa no quiere comentarios.",
     chance: (_a, h) => (h >= 7 && h <= 19 ? 0.012 : 0.003),
     reach: ["castillo_zeal", "cuartos_servicio"],
@@ -196,6 +215,7 @@ const EVENTS: WorldEventDef[] = [
   },
   {
     id: "susurro_espiritual",
+    mode: "emergent",
     description: "Los espíritus inquietan el corredor viejo; las velas se apagan solas.",
     chance: (a, h) => (h >= 22 || h <= 3 ? 0.01 + a.presenciaDivina / 3000 : 0),
     reach: ["castillo_zeal", "cuartos_servicio", "santuario_mayor"],

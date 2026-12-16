@@ -13,7 +13,7 @@ import {
 } from "./sim/simulation.ts";
 import type { WorldState } from "./sim/simulation.ts";
 import { findAction } from "./sim/actions.ts";
-import { findLocation } from "./world/world.ts";
+import { LOCATIONS, findLocation } from "./world/world.ts";
 import { seasonOf } from "./world/ambience.ts";
 import { formatGameDate } from "./core/time.ts";
 import type { Goal } from "./human/personality.ts";
@@ -156,6 +156,24 @@ function stateView(w: WorldState): Record<string, unknown> {
     },
     cronica: chronicle(w, 14),
     resumen: summary(w),
+    dialogo: w.dialogue.slice(-30).map((d) => ({
+      t: d.t,
+      who: d.who,
+      kind: d.kind,
+      text: d.text,
+      fecha: formatGameDate(d.t),
+    })),
+    mapa: {
+      actual: h.locationId,
+      zonas: LOCATIONS.map((l) => ({
+        id: l.id,
+        nombre: l.name,
+        km: l.km,
+        peligro: l.danger,
+        abierta: l.outdoor === true,
+        descripcion: l.description,
+      })),
+    },
   };
 }
 

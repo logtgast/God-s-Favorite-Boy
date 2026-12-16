@@ -136,6 +136,7 @@ const HELP = `Comandos:
   estado                 Panel del humano (también: e)
   tiempo <N[m|h|d]>      Avanza el tiempo (ej.: tiempo 2h, tiempo 3d) (también: t)
   susurro <texto>        Susurro de la deidad, máx. 30 caracteres (s)
+  hablar                 Últimas palabras entre la deidad y el humano
   cronica [N]            Últimos N eventos (25 por defecto) (c)
   salvar                 Guarda la partida
   ayuda                  Esta ayuda (h)
@@ -203,6 +204,17 @@ async function main(): Promise<void> {
           console.log(`Susurro recibido: "${arg}"`);
         } else {
           console.log(`El susurro no llegó: ${r.reason ?? "razón desconocida"}`);
+        }
+        break;
+      }
+      case "hablar": {
+        const dlg = world.dialogue.slice(-12);
+        if (dlg.length === 0) { console.log("Aún no hay palabras entre vosotros. Susurra algo primero."); break; }
+        const WHO = { deidad: "deidad", humano: "humano" } as const;
+        for (const d of dlg) {
+          const who = WHO[d.who].padEnd(6);
+          const mark = d.kind === "pensamiento" ? "~" : d.kind === "oracion" ? "*" : d.kind === "murmullo" ? "," : ">";
+          console.log(`[${formatGameDate(d.t)}] ${who} ${mark} ${d.text}`);
         }
         break;
       }

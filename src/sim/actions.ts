@@ -274,6 +274,20 @@ export const ACTIONS: ActionDef[] = [
     emotions: { aburrimiento: 8 },
     eventCharge: 0,
   },
+  {
+    id: "explorar", label: "Explorar los alrededores",
+    description: "Salir a mirar qué hay fuera del camino conocido. El mundo es grande y nadie te espera.",
+    minMinutes: 90, maxMinutes: 180,
+    restores: { ocio: 18, sed: -10, hambre: -8, energia: -6, social: 5 },
+    motivations: { aventura: 0.9, conocimiento: 0.6, libertad: 0.7, deseo: 0.3 },
+    traitBoost: { curiosidad: 0.9, valentia: 0.5, optimismo: 0.3 },
+    traitInhibit: { pereza: 0.5, cobardia: 0.5 },
+    ethics: {},
+    emotions: { motivacion: 6 },
+    eventCharge: 4,
+    goalKind: "aventura",
+    tags: ["aventura", "naturaleza"],
+  },
 ];
 
 /** Acciones de desplazamiento: cambian la localización al terminar. */
@@ -360,7 +374,46 @@ export const TRAVEL_ACTIONS: ActionDef[] = [
   },
 ];
 
-export const ALL_ACTIONS: ActionDef[] = [...ACTIONS, ...TRAVEL_ACTIONS];
+// —— Viajes al mundo abierto, generados del mapa (declarativo, ampliable) ——
+import { LOCATIONS } from "../world/world.ts";
+
+const WILD_TRAVEL_FLAVOR: Record<string, { motivations: ActionDef["motivations"]; tags?: ActionDef["tags"] }> = {
+  cuartos_servicio: { motivations: { seguridad: 0.6, libertad: 0.4 } },
+  camino_real: { motivations: { aventura: 0.6, libertad: 0.5 }, tags: ["naturaleza"] },
+  puente_viejo: { motivations: { aventura: 0.5, conocimiento: 0.3 }, tags: ["naturaleza"] },
+  aldea_ribera: { motivations: { atencion_social: 0.6, financiero: 0.4, aventura: 0.3 }, tags: ["conversacion"] },
+  bosque_sombrio: { motivations: { aventura: 0.9, conocimiento: 0.4 }, tags: ["aventura", "naturaleza"] },
+  colinas_pastoriles: { motivations: { libertad: 0.8, aventura: 0.4 }, tags: ["naturaleza"] },
+  ermita_del_ermitano: { motivations: { seguridad: 0.5, conocimiento: 0.5 }, tags: ["espiritus"] },
+  minas_zeal: { motivations: { financiero: 0.7, orgullo: 0.4 }, tags: [] },
+  ruinas_olvidadas: { motivations: { aventura: 0.9, conocimiento: 0.8, poder: 0.3 }, tags: ["aventura"] },
+  pantano_bajo: { motivations: { aventura: 0.8, deseo: 0.3 }, tags: ["aventura"] },
+  puerto_fluvial: { motivations: { aventura: 0.6, atencion_social: 0.5, libertad: 0.6 }, tags: ["conversacion", "naturaleza"] },
+};
+
+const WILD_TRAVEL_ACTIONS: ActionDef[] = Object.entries(WILD_TRAVEL_FLAVOR).map(([locId, flavor]) => {
+  const loc = LOCATIONS.find((l) => l.id === locId)!;
+  return {
+    id: `viajar_${locId}`,
+    label: `Ir a ${loc.name}`,
+    description: `Caminar hasta ${loc.name} (${loc.km} km, peligro ${loc.danger}/5).`,
+    minMinutes: 20, maxMinutes: 45, // la duración real la pone el mapa (travelMinutes)
+    restores: { ocio: 8, confort: 2, social: loc.danger <= 2 ? 6 : 0 },
+    motivations: flavor.motivations,
+    traitBoost: { curiosidad: 0.6, valentia: loc.danger >= 3 ? 0.5 : 0.2, ambicion: loc.km >= 10 ? 0.3 : 0 },
+    traitInhibit: { cobardia: loc.danger >= 3 ? 0.6 : 0.2, pereza: loc.km >= 8 ? 0.4 : 0.1 },
+    ethics: {},
+    emotions: {},
+    eventCharge: 0,
+    tags: flavor.tags,
+  } as ActionDef;
+});
+
+export const ALL_ACTIONS: ActionDef[] = [...ACTIONS, ...TRAVEL_ACTIONS, ...WILD_TRAVEL_ACTIONS];
+
+// La exploración solo tiene lugar en zonas abiertas del mundo.
+const EXPLORAR = ALL_ACTIONS.find((a) => a.id === "explorar")!;
+EXPLORAR.locations = LOCATIONS.filter((l) => l.outdoor).map((l) => l.id);
 
 export function isTravel(actionId: string): boolean {
   return actionId.startsWith("viajar_");

@@ -21,6 +21,11 @@ import type { Goal, Tag } from "../human/personality.ts";
 import { bumpRelation, applyRelationEvent, normalizeRelation, createReputation, NPCS, findLocation } from "../world/world.ts";
 import { createAmbience, tickAmbience, WEATHER_COMFORT_DRAIN } from "../world/ambience.ts";
 import type { AmbientState } from "../world/ambience.ts";
+import { travelMinutes } from "../world/world.ts";
+import { processReaction, classifyWhisper } from "../human/dialogue.ts";
+import type { DialogueLine, PendingReaction } from "../human/dialogue.ts";
+import type { EmotionKey } from "../human/emotions.ts";
+import type { Skills } from "../human/skills.ts";
 import type { Relations, Reputation } from "../world/world.ts";
 import { createEconomy, pay, earn } from "../world/economy.ts";
 import type { EconomyState } from "../world/economy.ts";
@@ -41,11 +46,27 @@ export interface WorldState {
   habitCounts: Record<string, number>;
   lastDailyTick: number;
   ambience: AmbientState;
-  lastAmbienceHour: number; // día del último mantenimiento diario
+  lastAmbienceHour: number;
+  dialogue: DialogueLine[];
+  pendingReactions: PendingReaction[];
+  ordersHeard: number;
+  comfortsHeard: number;
+  mocksHeard: number;
+  discoveriesSeen: string[]; // día del último mantenimiento diario
   /** Ambiente del mundo: vive solo con el paso del tiempo. */
   ambience: AmbientState;
   /** Hora de juego del último tick de ambiente. */
   lastAmbienceHour: number;
+  /** Conversación deidad ⇄ humano (el método para caerle bien). */
+  dialogue: DialogueLine[];
+  /** Susurros que el humano aún está procesando. */
+  pendingReactions: PendingReaction[];
+  /** Contadores de trato recibido: moldean su creencia. */
+  ordersHeard: number;
+  comfortsHeard: number;
+  mocksHeard: number;
+  /** Descubrimientos ya vividos (la primera vez pesa más). */
+  discoveriesSeen: string[];
   deityWhisperHistory: Array<{ t: number; text: string; reception: number }>;
   /** Sesgo de decisión del último susurro pendiente de consumir. */
   whisperBias: Record<string, number> | null;
@@ -97,6 +118,12 @@ export function createWorld(opts: WorldCreationOptions): WorldState {
     lastDailyTick: -1,
     ambience: createAmbience(),
     lastAmbienceHour: -1,
+    dialogue: [],
+    pendingReactions: [],
+    ordersHeard: 0,
+    comfortsHeard: 0,
+    mocksHeard: 0,
+    discoveriesSeen: [],
     deityWhisperHistory: [],
     whisperBias: null,
   };
@@ -108,6 +135,7 @@ export function createWorld(opts: WorldCreationOptions): WorldState {
   });
   // Inicio confirmado: la familia lo recoge y le da unos días para arreglar su vida.
   world.human.locationId = "cuartos_servicio";
+  world.human.locationSince = world.clock.t;
   world.human.homeLocationId = "cuartos_servicio";
   return world;
 }
@@ -127,6 +155,12 @@ export interface Snapshot {
   lastDailyTick: number;
   ambience: AmbientState;
   lastAmbienceHour: number;
+  dialogue: DialogueLine[];
+  pendingReactions: PendingReaction[];
+  ordersHeard: number;
+  comfortsHeard: number;
+  mocksHeard: number;
+  discoveriesSeen: string[];
   deityWhisperHistory: WorldState["deityWhisperHistory"];
   whisperBias: Record<string, number> | null;
 }
@@ -145,6 +179,12 @@ export function saveWorld(w: WorldState): string {
     lastDailyTick: w.lastDailyTick,
     ambience: w.ambience,
     lastAmbienceHour: w.lastAmbienceHour,
+    dialogue: w.dialogue,
+    pendingReactions: w.pendingReactions,
+    ordersHeard: w.ordersHeard,
+    comfortsHeard: w.comfortsHeard,
+    mocksHeard: w.mocksHeard,
+    discoveriesSeen: w.discoveriesSeen,
     deityWhisperHistory: w.deityWhisperHistory,
     whisperBias: w.whisperBias,
   };
@@ -165,6 +205,8 @@ export function loadWorld(json: string): WorldState {
   }
   const human = snap.human;
   human.stress ??= 0;
+  human.locationSince ??= 0;
+  human.lastWildVisit ??= 0;
   return {
     seed: snap.seed,
     clock: new Clock(snap.clockT),
@@ -177,6 +219,12 @@ export function loadWorld(json: string): WorldState {
     lastDailyTick: snap.lastDailyTick,
     ambience: snap.ambience ?? createAmbience(),
     lastAmbienceHour: snap.lastAmbienceHour ?? -1,
+    dialogue: snap.dialogue ?? [],
+    pendingReactions: snap.pendingReactions ?? [],
+    ordersHeard: snap.ordersHeard ?? 0,
+    comfortsHeard: snap.comfortsHeard ?? 0,
+    mocksHeard: snap.mocksHeard ?? 0,
+    discoveriesSeen: snap.discoveriesSeen ?? [],
     deityWhisperHistory: snap.deityWhisperHistory,
     whisperBias: snap.whisperBias ?? null,
     // La RNG se re-siembra con el reloj: el pasado ya está registrado en el log
@@ -233,6 +281,13 @@ export function sendWhisper(w: WorldState, text: string): { accepted: boolean; r
     data: { reception, bias },
   });
   w.deityWhisperHistory.push({ t: w.clock.t, text, reception });
+
+  // El humano reacciona con retraso realista: la conversación es el camino
+  // para caerle bien (ver src/human/dialogue.ts).
+  w.pendingReactions.push({
+    t: w.clock.t + Math.round(w.rng.range(4, 25)),
+    text, tone: classifyWhisper(text), reception,
+  });
   return { accepted: true };
 }
 
@@ -311,7 +366,12 @@ function socialTargetsAt(locationId: string): string[] {
 
 function startAction(w: WorldState, action: ActionDef): void {
   const h = w.human;
-  const minutes = actionDuration(w.rng, action);
+  let minutes = actionDuration(w.rng, action);
+  // El viaje dura lo que dice el mapa (km) y lo castiga el clima.
+  if (isTravel(action.id)) {
+    const target = travelTarget(action.id);
+    minutes = Math.max(15, Math.round(travelMinutes(h.locationId, target, w.ambience.weather) * w.rng.range(0.85, 1.2)));
+  }
 
   const isFree = action.cost && (action.freeAt ?? []).includes(h.locationId);
   const canAfford = action.cost && h.money >= action.cost;
@@ -406,9 +466,30 @@ function finishAction(w: WorldState): void {
   }
   const action = findAction(cur.id);
 
-  // Desplazamiento: la localización cambia al llegar.
+  // Desplazamiento: la localización cambia al llegar. El camino es parte del
+  // mundo abierto: eventos por peligro de ruta, clima y suerte.
   if (isTravel(action.id)) {
     h.locationId = travelTarget(action.id);
+    h.locationSince = w.clock.t;
+    const dest = findLocation(h.locationId);
+    if (dest.km >= 3) h.lastWildVisit = w.clock.t;
+    resolveTravelEvents(w, dest);
+  }
+
+  // Exploración: el don nadie va a mirar qué hay fuera. Descubrimientos que
+  // entran en el marco memorial (episodios clave).
+  if (action.id === "explorar") {
+    resolveExploration(w);
+  }
+
+  // Oración: a veces el humano toma la iniciativa y habla HACIA la voz.
+  if (action.id === "rezar" && w.rng.chance(0.5)) {
+    const line = pickPrayer(w);
+    if (line) {
+      w.dialogue.push({ t: w.clock.t, who: "humano", kind: "oracion", text: line });
+      if (w.dialogue.length > 120) w.dialogue.shift();
+      if (w.rng.chance(0.4)) h.deity.devotion = Math.min(100, h.deity.devotion + 1.5);
+    }
   }
 
   // Efectos de fin de acción.
@@ -469,6 +550,149 @@ function finishAction(w: WorldState): void {
   }
 
   h.currentAction = null;
+}
+
+// ---------------- Mundo abierto: viajes, peligros y descubrimientos ----------------
+
+function resolveTravelEvents(w: WorldState, dest: ReturnType<typeof findLocation>): void {
+  const h = w.human;
+  const roll = (p: number) => w.rng.chance(p);
+
+  // Bandidos y fieras: escalan con el peligro de la ruta.
+  if (dest.danger > 0 && roll(dest.danger * 0.012)) {
+    const stolen = h.money * w.rng.range(0.2, 0.5);
+    h.money -= stolen;
+    addEmotion(h.emotions, "miedo", 14);
+    addEmotion(h.emotions, "ira", 8);
+    h.stress = Math.min(100, h.stress + 6);
+    log(w, {
+      category: "world", type: "asalto_camino",
+      description: `En el camino hacia ${dest.name} lo asaltaron; perdió ${stolen.toFixed(1)} monedas y parte de su orgullo.`,
+      emotionalCharge: -12,
+    });
+  } else if (roll(0.08)) {
+    addEmotion(h.emotions, "alegria", 8);
+    log(w, {
+      category: "world", type: "paisaje",
+      description: `De camino a ${dest.name}, el paisaje le corta el aliento un momento. El mundo es más grande que la casa Zeal.`,
+      emotionalCharge: 8,
+    });
+  } else if (roll(0.10)) {
+    addEmotion(h.emotions, "satisfaccion", 4);
+    w.ambience.rumorMercado = Math.min(100, w.ambience.rumorMercado + 4);
+    log(w, {
+      category: "social", type: "viajero",
+      description: `Comparte un tramo del camino con un viajero que va a ${dest.name}. Cambian noticias.`,
+      emotionalCharge: 5,
+    });
+  } else if (dest.danger > 1 && roll(dest.danger * 0.008)) {
+    addCondition(h.health, {
+      id: `torcedura_${w.clock.day}`, kind: "lesion", severity: 15,
+      progressionPerHour: -0.6, description: "Tobillo torcido en el camino", needPenalty: 0.05,
+    });
+    log(w, {
+      category: "health", type: "accidente_camino",
+      description: `Un mal paso camino a ${dest.name}: el tobillo se dobla donde no debe.`,
+      emotionalCharge: -9,
+    });
+  } else if (w.ambience.weather === "tormenta" && roll(0.2)) {
+    h.needs.confort = Math.max(0, h.needs.confort - 15);
+    h.needs.higiene = Math.max(0, h.needs.higiene - 10);
+    log(w, {
+      category: "world", type: "camino_bajo_lluvia",
+      description: `Llega calado hasta los huesos a ${dest.name}. La tormenta no perdona a nadie.`,
+      emotionalCharge: -4,
+    });
+  }
+}
+
+interface DiscoveryDef {
+  id: string;
+  description: string;
+  charge: number;
+  money?: number;
+  emotions?: Partial<Record<EmotionKey, number>>;
+  presenciaDivina?: number;
+  skillXp?: { key: keyof Skills; xp: number };
+  /** Solo puede aparecer en estas localizaciones (vacío = cualquiera al aire libre). */
+  onlyAt?: string[];
+}
+
+const DISCOVERIES: DiscoveryDef[] = [
+  { id: "monedas_antiguas", description: "Encuentra un puñado de monedas antiguas medio enterradas. Nadie las reclamará.", charge: 10, money: 4 },
+  { id: "vista_del_valle", description: "Desde una loma, el valle entero se abre ante él. Por un momento, ser don nadie pesa menos.", charge: 12, emotions: { alegria: 12, motivacion: 6 } },
+  { id: "hierbas_utiles", description: "Reconoce unas hierbas que la gente del mercado paga bien.", charge: 8, skillXp: { key: "medicina", xp: 12 } },
+  { id: "espíritus_inquietos", description: "Los espíritus de este lugar giran alrededor suyo, murmurando. No le hacen nada. Todavía.", charge: 9, emotions: { miedo: 8, motivacion: 6 }, presenciaDivina: 10 },
+  { id: "ruina_menor", description: "Piedras talladas donde no deberían estar. Alguien estuvo aquí antes que la casa Zeal. Antes que todo.", charge: 14, emotions: { motivacion: 8 } },
+  { id: "claro_secreto", description: "Un claro escondido, silencioso, suyo. Nadie más sabe de este sitio.", charge: 11, emotions: { satisfaccion: 10, confort: 0 } },
+  { id: "veta_olvidada", description: "Una veta de mineral que los capataces pasaron por alto. La marca de memoria.", charge: 12, money: 8 },
+  { id: "historia_marinera", description: "Un pescador borracho le cuenta del río abajo, más allá del mapa que ha visto.", charge: 9, emotions: { motivacion: 7, aburrimiento: -8 } },
+  { id: "nido_pajaros", description: "Un nido de pájaros cantores, dos huevos intactos. Los deja donde están.", charge: 7, emotions: { alegria: 6 } },
+];
+
+function resolveExploration(w: WorldState): void {
+  const h = w.human;
+  const loc = findLocation(h.locationId);
+  const successP = 0.3 + (h.personality.traits.curiosidad / 300) + (h.baseAttributes.percepcion / 400);
+  if (!w.rng.chance(successP)) {
+    addEmotion(h.emotions, "aburrimiento", 6);
+    log(w, {
+      category: "action", type: "exploracion_vacia",
+      description: `Explora los alrededores de ${loc.name} sin encontrar nada digno de recordar.`,
+      emotionalCharge: -2,
+    });
+    return;
+  }
+  const pool = DISCOVERIES.filter((d) => !d.onlyAt || d.onlyAt.includes(loc.id));
+  const disc = pool[Math.floor(w.rng.next() * pool.length)] ?? DISCOVERIES[0];
+  const firstTime = !w.discoveriesSeen.includes(disc.id);
+  if (firstTime) w.discoveriesSeen.push(disc.id);
+
+  if (disc.money) earn(w.econ, h, w.clock.t, "hallazgo", disc.money * (firstTime ? 1.5 : 1));
+  if (disc.emotions) {
+    for (const [k, v] of Object.entries(disc.emotions)) {
+      if (v) addEmotion(h.emotions, k as never, v as number);
+    }
+  }
+  if (disc.presenciaDivina) w.ambience.presenciaDivina = Math.min(100, w.ambience.presenciaDivina + disc.presenciaDivina);
+  if (disc.skillXp) gainSkillXp(h.skills, disc.skillXp.key as never, disc.skillXp.xp, {
+    aptitude: h.baseAttributes.inteligencia, age: h.ageYears,
+    capacidadAprendizaje: h.derived.capacidadAprendizaje,
+  });
+  log(w, {
+    category: "world", type: `descubrimiento_${disc.id}`,
+    description: (firstTime ? "PRIMERA VEZ — " : "") + disc.description,
+    emotionalCharge: disc.charge * (firstTime ? 1.4 : 0.6),
+    keyKind: "descubrimiento",
+    data: { discoveryId: disc.id, locationId: loc.id },
+  });
+}
+
+/** El humano habla hacia la voz por iniciativa propia (rezando). */
+function pickPrayer(w: WorldState): string {
+  const h = w.human;
+  const belief = h.deity.perceivedIntent;
+  const pools: Array<[boolean, string[]]> = [
+    [h.deity.trust > 25, [
+      "—Ahí, ¿verdad que sigues ahí? Hoy no fue un mal día. Te lo cuento igual.",
+      "—No sé qué eres todavía. Pero eres lo único que pregunta por mí.",
+    ]],
+    [h.stress > 50, [
+      "—Si eres real… esto es demasiado para mí solo. Dime qué quieres de mí.",
+      "—Voz: no te pido milagros. Solo que deje de doler tanto.",
+    ]],
+    [h.deity.trust < -20, [
+      "—No te escuché cuando lo pedí. No pienso rezarte más de la cuenta.",
+      "—Si me usas para algo, dilo claro. Me cansan las medias palabras.",
+    ]],
+  ];
+  for (const [cond, lines] of pools) {
+    if (cond && lines.length > 0) return w.rng.pick(lines);
+  }
+  return pick(w.rng, [
+    `—Dice mi cabeza que ${belief.toLowerCase()} Puede que mi cabeza mienta.`,
+    "—Si me estás mirando… acuérdate de mí mañana también.",
+  ]);
 }
 
 function pickStudySkill(w: WorldState): keyof typeof w.human.skills {
@@ -639,6 +863,18 @@ export function step(w: WorldState, minutes: number): void {
     const prevT = w.clock.t;
     w.clock.advance(slice);
     remaining -= slice;
+
+    // Reacciones del humano a susurros pendientes (la conversación), vencidas
+    // tras el avance del reloj para que las vencidas dentro del slice se
+    // procesen en este mismo paso.
+    if (w.pendingReactions.length > 0) {
+      w.pendingReactions.sort((a, b) => a.t - b.t);
+      while (w.pendingReactions.length > 0 && w.pendingReactions[0].t <= w.clock.t) {
+        const pending = w.pendingReactions.shift()!;
+        processReaction(w, pending);
+        if (!h.alive) return;
+      }
+    }
 
     // Ambiente: un tick por cada hora simulada cruzada. El mundo vive solo.
     const hoursCrossed = Math.floor(w.clock.t / 60) - Math.floor(prevT / 60);

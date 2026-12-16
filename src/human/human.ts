@@ -38,6 +38,10 @@ export interface HumanState {
   /** Ubicación actual. */
   locationId: string;
   homeLocationId: string;
+  /** Minuto de juego en que llegó a la ubicación actual (inquietud de lugar). */
+  locationSince: number;
+  /** Última vez que pisó el mundo abierto (km > 0): alimenta la inquietud. */
+  lastWildVisit: number;
 
   /** Estado alterado activo (RimWorld break). */
   breakdown: string; // BreakdownState
@@ -118,6 +122,8 @@ export function createHuman(opts: HumanCreationOptions): HumanState {
     debt: 0,
     professionId: null,
     locationId: opts.homeLocationId ?? "castillo_zeal",
+    locationSince: 0,
+    lastWildVisit: 0,
     homeLocationId: opts.homeLocationId ?? "castillo_zeal",
     breakdown: "ninguno",
     breakdownUntil: 0,

@@ -10,23 +10,55 @@ export interface LocationDef {
   services: Array<"comida" | "bebida" | "compra" | "trabajo" | "estudio" | "social" | "entrenamiento" | "descanso" | "culto">;
   /** Modificador de confort -10..10. */
   comfort: number;
+  /** Kilómetros desde el centro urbano (donde vive el humano). 0 = ciudad. */
+  km: number;
+  /** Peligro del camino/zona 0..5 (bandidos, fieras, accidentes). */
+  danger: number;
+  /** Zona abierta donde se puede explorar. */
+  outdoor?: boolean;
 }
 
+// El mundo es grande: ciudad, caminos, aldeas, bosques, minas, ruinas.
+// El humano es un don nadie: su vida se juega yendo a hacer cosas por el mundo.
 export const LOCATIONS: LocationDef[] = [
-  { id: "castillo_zeal", name: "Castillo de la casa Zeal", kind: "castillo", services: ["comida", "trabajo", "estudio", "social", "descanso", "entrenamiento"], comfort: 4 },
-  { id: "cuartos_servicio", name: "Cuartos de servicio", kind: "casa", services: ["descanso", "comida"], comfort: -2 },
-  { id: "mercado_este", name: "Mercado del Este", kind: "mercado", services: ["compra", "comida", "social", "trabajo"], comfort: 0 },
-  { id: "taberna_gamusino", name: "Taberna El Gamusino", kind: "taberna", services: ["bebida", "comida", "social"], comfort: 1 },
-  { id: "academia_menor", name: "Academia menor", kind: "academia", services: ["estudio", "social"], comfort: 1 },
-  { id: "santuario_mayor", name: "Santuario mayor", kind: "templo", services: ["culto", "social"], comfort: 2 },
-  { id: "herreria_oeste", name: "Herrería del Oeste", kind: "taller", services: ["trabajo", "entrenamiento"], comfort: -1 },
-  { id: "plaza_rio", name: "Plaza del río", kind: "exterior", services: ["social"], comfort: 2 },
+  // —— La ciudad (canon del inicio) ——
+  { id: "castillo_zeal", name: "Castillo de la casa Zeal", kind: "castillo", services: ["comida", "trabajo", "estudio", "social", "descanso", "entrenamiento"], comfort: 4, km: 1, danger: 0 },
+  { id: "cuartos_servicio", name: "Cuartos de servicio", kind: "casa", services: ["descanso", "comida"], comfort: -2, km: 0, danger: 0 },
+  { id: "mercado_este", name: "Mercado del Este", kind: "mercado", services: ["compra", "comida", "social", "trabajo"], comfort: 0, km: 1, danger: 1 },
+  { id: "taberna_gamusino", name: "Taberna El Gamusino", kind: "taberna", services: ["bebida", "comida", "social"], comfort: 1, km: 1, danger: 1 },
+  { id: "academia_menor", name: "Academia menor", kind: "academia", services: ["estudio", "social"], comfort: 1, km: 1, danger: 0 },
+  { id: "santuario_mayor", name: "Santuario mayor", kind: "templo", services: ["culto", "social"], comfort: 2, km: 1, danger: 0 },
+  { id: "herreria_oeste", name: "Herrería del Oeste", kind: "taller", services: ["trabajo", "entrenamiento"], comfort: -1, km: 2, danger: 0 },
+  { id: "plaza_rio", name: "Plaza del río", kind: "exterior", services: ["social"], comfort: 2, km: 1, danger: 0, outdoor: true },
+  // —— Los caminos y el mundo abierto ——
+  { id: "camino_real", name: "Camino real", kind: "exterior", services: [], comfort: 0, km: 3, danger: 2, outdoor: true },
+  { id: "puente_viejo", name: "Puente viejo", kind: "exterior", services: [], comfort: 0, km: 5, danger: 2, outdoor: true },
+  { id: "aldea_ribera", name: "Aldea de la ribera", kind: "exterior", services: ["comida", "social", "compra"], comfort: 1, km: 7, danger: 1, outdoor: true },
+  { id: "bosque_sombrio", name: "Bosque sombrío", kind: "exterior", services: [], comfort: -1, km: 6, danger: 3, outdoor: true },
+  { id: "colinas_pastoriles", name: "Colinas pastoriles", kind: "exterior", services: [], comfort: 2, km: 9, danger: 1, outdoor: true },
+  { id: "ermita_del_ermitano", name: "Ermita del ermitaño", kind: "templo", services: ["culto", "social"], comfort: 1, km: 11, danger: 2 },
+  { id: "minas_zeal", name: "Minas de la casa Zeal", kind: "exterior", services: ["trabajo", "entrenamiento"], comfort: -3, km: 12, danger: 4 },
+  { id: "ruinas_olvidadas", name: "Ruinas olvidadas", kind: "exterior", services: [], comfort: -1, km: 15, danger: 4, outdoor: true },
+  { id: "pantano_bajo", name: "Pantano bajo", kind: "exterior", services: [], comfort: -3, km: 14, danger: 5, outdoor: true },
+  { id: "puerto_fluvial", name: "Puerto fluvial", kind: "exterior", services: ["social", "compra", "bebida"], comfort: 0, km: 18, danger: 2, outdoor: true },
 ];
 
 export function findLocation(id: string): LocationDef {
   const loc = LOCATIONS.find((l) => l.id === id);
   if (!loc) throw new Error(`Localización desconocida: ${id}`);
   return loc;
+}
+
+const WEATHER_TRAVEL_MULT: Record<string, number> = {
+  despejado: 1.0, nublado: 1.0, lluvia: 1.3, tormenta: 1.5, niebla: 1.25,
+};
+
+/** Minutos de viaje a pie entre dos localizaciones (el clima y la carga matan). */
+export function travelMinutes(fromId: string, toId: string, weather: string): number {
+  const from = findLocation(fromId);
+  const to = findLocation(toId);
+  const km = Math.abs(to.km - from.km) + 0.5;
+  return Math.round(km * 9 * (WEATHER_TRAVEL_MULT[weather] ?? 1));
 }
 
 // ---------------- NPCs y relaciones multivector ----------------

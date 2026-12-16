@@ -15,7 +15,7 @@ import type { Tag } from "../human/personality.ts";
 import { Rng } from "../core/rng.ts";
 import { findLocation } from "../world/world.ts";
 import type { LocationDef } from "../world/world.ts";
-import { ALL_ACTIONS } from "./actions.ts";
+import { ALL_ACTIONS, isTravel, travelTarget } from "./actions.ts";
 import type { ActionDef, ServiceKind } from "./actions.ts";
 import { findProfession, professionEligible } from "../human/skills.ts";
 import { Clock, MINUTES_PER_DAY } from "../core/time.ts";
@@ -126,6 +126,30 @@ export function scoreAction(ctx: DecisionContext, action: ActionDef): ActionScor
   const h = ctx.human;
   const breakdown: Record<string, number> = {};
 
+  // Estar en plena naturaleza tira a mirar alrededor (Godville: el mundo se
+  // explora cuando estás en él). La curiosidad es máxima al llegar y se
+  // desinfla con las horas; el peligro modera; los cobardes miran para otro lado.
+  const here = findLocation(h.locationId);
+  let explorarAqui = 0;
+  if (action.id === "explorar" && here.km >= 3) {
+    const curiosity = (h.personality.traits.curiosidad ?? 50) / 100;
+    const hoursHere = Math.max(0, (ctx.clock.t - (h.locationSince ?? ctx.clock.t)) / 60);
+    explorarAqui = Math.max(0, 135 + curiosity * 30 - here.danger * 2.5 - hoursHere * 10);
+  }
+  breakdown.explorar_aqui = explorarAqui;
+
+  // Nadie camina horas hasta un sitio para darse la vuelta en cuanto llega:
+  // desde el mundo abierto, volver a la ciudad pesa hasta que pasan horas.
+  let retornoInmediato = 0;
+  if (here.km >= 3 && isTravel(action.id)) {
+    const target = findLocation(travelTarget(action.id));
+    if (target.km < 3) {
+      const hoursHere = Math.max(0, (ctx.clock.t - (h.locationSince ?? ctx.clock.t)) / 60);
+      retornoInmediato = -Math.max(0, 45 - hoursHere * 3);
+    }
+  }
+  breakdown.retorno_inmediato = retornoInmediato;
+
   // 1. Necesidades que satisface (dominante).
   let needScore = 0;
   for (const key of NEED_KEYS) {
@@ -177,6 +201,8 @@ export function scoreAction(ctx: DecisionContext, action: ActionDef): ActionScor
   // Aburrido => busca ocio/apuestas/paseos. Motivado => estudia/trabaja/entrena.
   if (h.emotions.aburrimiento > 15) {
     if ((action.tags ?? []).some((t) => t === "apuestas" || t === "juegos_de_mesa") || action.id === "pasear") moodScore += h.emotions.aburrimiento * 0.3;
+    // Las paredes conocidas aburren: el mundo abierto llama (Godville).
+    if (isTravel(action.id) || action.id === "explorar") moodScore += h.emotions.aburrimiento * 0.45;
   }
   if (h.emotions.motivacion > 15 && (action.id === "estudiar" || action.id === "entrenar_combate" || action.id === "trabajar")) {
     moodScore += h.emotions.motivacion * 0.25;
@@ -237,9 +263,24 @@ export function scoreAction(ctx: DecisionContext, action: ActionDef): ActionScor
   const noise = ctx.rng.gauss(0, 6);
   breakdown.ruido = noise;
 
+  // 10. Inquietud de mundo: cuantas más horas sin pisar el mundo abierto
+  // (km >= 3), más tira hacia explorar y viajar a zonas lejanas. Los saltos
+  // entre sitios de la ciudad NO la reinician. Pesada por la curiosidad.
+  let wanderlust = 0;
+  const wildTarget = isTravel(action.id)
+    ? findLocation(travelTarget(action.id)).km >= 3
+    : false;
+  if (wildTarget || action.id === "explorar") {
+    const hoursWild = Math.max(0, (ctx.clock.t - (h.lastWildVisit ?? 0)) / 60);
+    const curiosity = (h.personality.traits.curiosidad ?? 50) / 100;
+    wanderlust = Math.min(90, hoursWild * 0.9 * (0.5 + curiosity));
+  }
+  breakdown.inquietud = wanderlust;
+
   const total = needScore + motScore + traitScore - tension + moodScore
     + breakdown.gustos + breakdown.fobias + breakdown.antojo
-    + breakdown.objetivos + moneyPressure + habit + (breakdown.susurro ?? 0) + noise;
+    + breakdown.objetivos + moneyPressure + habit + (breakdown.susurro ?? 0)
+    + wanderlust + explorarAqui + retornoInmediato + noise;
 
   return { action, score: total, breakdown };
 }

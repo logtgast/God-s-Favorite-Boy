@@ -5,7 +5,7 @@ jugabilidad emergente: un humano simulado minuto a minuto que vive, decide,
 trabaja, sufre y envejece, anclado al alma de una deidad desterrada (el jugador)
 que solo puede susurrarle.
 
-**Estado**: base mecánica extendida, 27/27 tests en verde. Incluye estrés (CK3),
+**Estado**: base mecánica extendida, 44/44 tests en verde. Incluye estrés (CK3),
 transiciones emocionales, metas por horizonte, relaciones de 10 ejes con eventos,
 marco memorial con episodios clave y contexto para IA (12.000 chars), mortalidad
 natural desde los 55 y regla de interrupción de acciones. La IA local y las
@@ -46,10 +46,20 @@ node src/server.ts --speed x10 --seed 42 --nueva
 - **El mundo avanza solo**: tick por segundo real; velocidades ⏸ / ×1 (canónica)
   / ×10 / ×60. Las barras de necesidades, el ánimo del castillo, los rumores,
   la tensión callejera y la presencia divina cambian sin que nadie actúe.
-- **Eventos de mundo** (15 tipos): rumores, fiestas, robos, visitas nobiliarias,
-  presagios, tormentas, escaseces, predicadores, peleas de taberna, espíritus…
-  suben y bajan el ambiente y alcanzan al humano con emociones y estrés según
-  dónde esté.
+- **Eventos de mundo** (15 tipos, marcados `scripted`/`emergent`): rumores,
+  fiestas, robos, visitas nobiliarias, presagios, tormentas, escaseces,
+  predicadores, peleas de taberna, espíritus… suben y bajan el ambiente y
+  alcanzan al humano con emociones y estrés según dónde esté.
+- **Mundo abierto**: mapa de 18 zonas (del centro urbano al puerto fluvial, a
+  18 km) con distancias, peligro y clima real de viaje. El humano sale solo
+  (inquietud de mundo según su curiosidad), sufre asaltos y tormentas en la
+  ruta, explora en las zonas abiertas y trae descubrimientos "PRIMERA VEZ" que
+  quedan en su memoria. Panel de mapa con la posición actual en vivo.
+- **Conversación deidad ⇄ humano**: el humano reacciona a los susurros con
+  retraso realista (4-25 min), en voz alta si hay gente y en pensamientos si
+  está solo; consolar, burlarse u ordenar mueve la confianza, y lo que cree
+  que eres evoluciona en 7 etapas (de "las voces no existen" a "mi dios").
+  Chat de conversación en la interfaz y oraciones que él inicia.
 - **Susurros de 30 caracteres** con contador y registro; panel del vínculo con
   glow (confianza, devoción y lo que el humano cree que quieres).
 - Paleta y estética inspiradas en Wayward (piedra oscura, ámbar, morado divino).
@@ -61,12 +71,12 @@ node src/interactive.ts        # o: npm run play
 ```
 
 Comandos: `estado`, `tiempo <N[m|h|d]>`, `susurro <texto>` (máx. 30 caracteres),
-`cronica [N]`, `salvar`, `salir`.
+`hablar` (últimas palabras con el humano), `cronica [N]`, `salvar`, `salir`.
 
 ### Simulación por lotes
 
 ```bash
-npm test                          # 33 tests (humo + mecánicas + ambiente)
+npm test                          # 44 tests (humo + mecánicas + ambiente + mundo abierto)
 npm run sim                       # 60 días con seed 42
 node src/run.ts --days 90 --seed 42 --whisper "trabaja duro" --catchup-minutes 240
 ```

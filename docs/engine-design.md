@@ -175,3 +175,66 @@ toca. La deidad solo susurra.
   bien/mal, Inter + JetBrains Mono para números. Tres columnas: humano (barras
   con transición suave — se ven cambiar sin tocar nada), crónica viva, mundo +
   deidad.
+
+## 14. Mundo abierto (18 localizaciones + viajes + exploración)
+
+- `src/world/world.ts`: el mapa ya no es la ciudad. 18 localizaciones con
+  `km` (distancia al centro urbano), `danger` (0-5) y `outdoor`. De las
+  8 canónicas salen rutas: camino real (3 km), puente viejo (5), bosque
+  sombrío (6, peligro 3), aldea de la ribera (7), colinas pastoriles (9),
+  ermita del ermitaño (11), minas Zeal (12, canon), pantano bajo (14,
+  peligro 5), ruinas olvidadas (15), puerto fluvial (18).
+- `travelMinutes(from, to, weather)`: km × 9 min, multiplicado por clima
+  (despejado 1.0, niebla 1.25, lluvia 1.3, tormenta 1.5). `startAction`
+  aplica la duración real del mapa a las acciones `viajar_*`.
+- Eventos de ruta (`resolveTravelEvents`): asalto proporcional al peligro
+  (robo del 20-50% del dinero), paisajes, viajeros con rumores, accidentes
+  (torceduras), tormentas que calan confort e higiene.
+- Exploración (`explorar`, solo en zonas `outdoor`): éxito p ≈ 0.3 +
+  curiosidad/300 + percepción/400. 9 descubrimientos declarativos con
+  dinero/emociones/presencia divina/XP; la primera vez se registran en el
+  marco memorial como episodios clave (`keyKind: "descubrimiento"`).
+- **Inquietud de mundo** (`decision.ts` §10): cuantas más horas sin pisar
+  una zona de km ≥ 3, más empuja viajar al salvaje y explorar. Los saltos
+  entre sitios de la ciudad NO la reinician. Ponderada por curiosidad;
+  los cobardes evitan rutas peligrosas (traits).
+- Nadie camina horas para darse la vuelta: volver a la ciudad desde el
+  salvaje pesa negativo durante las primeras horas (`retorno_inmediato`).
+- Verificado (120 días, semillas 42/7/99/123): el don nadie sale 5-8 veces
+  al mundo salvaje, explora 3-6 veces y trae 1-3 descubrimientos de
+  "PRIMERA VEZ" al marco memorial.
+
+## 15. Conversación deidad ⇄ humano (`src/human/dialogue.ts`)
+
+- `classifyWhisper`: tono del susurro → orden / consuelo / burla / pregunta
+  / misterio (listas de palabras + signos).
+- El humano reacciona CON RETRASO (4-25 min de juego): `pendingReactions`
+  se procesan en `step` tras avanzar el reloj (fix: antes se perdían las
+  reacciones vencidas dentro del slice). `generateReaction` abre con
+  apertura = confianza×0.5 + devoción×0.3 − estrés×0.2 + ánimo×0.15 −
+  desconfianza×0.2; por debajo de −10 ni siquiera la oye (pensamiento de
+  negación). Tiers: murmullo/pensamiento → respuesta según tono (matizada
+  por terquedad). En compañía responde en voz alta; solo, piensa.
+- **El trato mueve el vínculo**: consolar +2.2 confianza, burlar −3.2,
+  ordenar −0.6 (la obediencia por miedo no es cariño). La conversación es
+  el camino para caerle bien.
+- **Creencia evolutiva** (`beliefStage`): 7 etapas (inicio → escucha →
+  temor/órdenes → cuidado → guía → fe) derivadas de confianza, devoción y
+  trato acumulado (`ordersHeard/comfortsHeard/mocksHeard`). Al cambiar de
+  etapa se anuncia en la crónica: "Ahora cree que la voz es esto: …".
+- Oraciones: el humano habla HACIA la voz por iniciativa propia (al rezar).
+- Interfaz: chat estilo mensajería (susurros morado a la derecha, humano a
+  la izquierda; pensamientos en itálica tenue; oraciones destacadas en
+  ámbar). En CLI: comando `hablar`.
+
+## 16. Frontera de la IA (decisión de diseño)
+
+- Los eventos del catálogo llevan `mode: "scripted" | "emergent"`
+  (`src/world/ambience.ts`, exportado como `EVENTS`). Emergentes: rumor
+  escandaloso, fiesta improvisada, robo en el mercado, predicador,
+  peleas de taberna, niños jugando, susurro espiritual, presagio.
+  Scripted: clima, economía, casa nobiliaria.
+- La IA (capa futura) actuará SOLO sobre los emergentes: reescribir,
+  encadenar o sustituir. También simulará las reacciones conversacionales.
+  El resto del motor no distingue: los emergentes usan la misma estructura
+  que los scripted, así que la integración no toca la lógica central.
