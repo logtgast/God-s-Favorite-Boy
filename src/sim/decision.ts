@@ -7,15 +7,15 @@
 // Las necesidades críticas dominan por diseño (curva exponencial).
 
 import type { HumanState } from "../human/human.ts";
-import { NEED_KEYS, needUrgency, averageNeed } from "../human/needs.ts";
+import { NEED_KEYS, needUrgency, averageNeed, requiredEmergencyAction } from "../human/needs.ts";
 import type { NeedKey } from "../human/needs.ts";
-import { aggregateMood, EMOTION_KEYS } from "../human/emotions.ts";
-import { ethicalTension } from "../human/personality.ts";
+import { aggregateMood, EMOTION_KEYS, emotionImpulses } from "../human/emotions.ts";
+import { ethicalTension, GOAL_HORIZON_WEIGHT } from "../human/personality.ts";
 import type { Tag } from "../human/personality.ts";
 import { Rng } from "../core/rng.ts";
 import { findLocation } from "../world/world.ts";
 import type { LocationDef } from "../world/world.ts";
-import { ALL_ACTIONS } from "./actions.ts";
+import { ALL_ACTIONS, isTravel, travelTarget } from "./actions.ts";
 import type { ActionDef, ServiceKind } from "./actions.ts";
 import { findProfession, professionEligible } from "../human/skills.ts";
 import { Clock, MINUTES_PER_DAY } from "../core/time.ts";
@@ -67,7 +67,10 @@ function goalBonus(human: HumanState, action: ActionDef): number {
   if (!action.goalKind) return 0;
   let bonus = 0;
   for (const g of human.personality.goals) {
-    if (g.kind === action.goalKind) bonus += (g.priority / 100) * 25;
+    if (g.kind !== action.goalKind) continue;
+    // Las metas de horizonte cercano pesan más (inmediata 1.0 … largo 0.6).
+    const hw = GOAL_HORIZON_WEIGHT[g.horizon ?? "corto"];
+    bonus += (g.priority / 100) * 25 * hw;
   }
   return bonus;
 }
@@ -123,6 +126,30 @@ export function scoreAction(ctx: DecisionContext, action: ActionDef): ActionScor
   const h = ctx.human;
   const breakdown: Record<string, number> = {};
 
+  // Estar en plena naturaleza tira a mirar alrededor (Godville: el mundo se
+  // explora cuando estás en él). La curiosidad es máxima al llegar y se
+  // desinfla con las horas; el peligro modera; los cobardes miran para otro lado.
+  const here = findLocation(h.locationId);
+  let explorarAqui = 0;
+  if (action.id === "explorar" && here.km >= 3) {
+    const curiosity = (h.personality.traits.curiosidad ?? 50) / 100;
+    const hoursHere = Math.max(0, (ctx.clock.t - (h.locationSince ?? ctx.clock.t)) / 60);
+    explorarAqui = Math.max(0, 135 + curiosity * 30 - here.danger * 2.5 - hoursHere * 10);
+  }
+  breakdown.explorar_aqui = explorarAqui;
+
+  // Nadie camina horas hasta un sitio para darse la vuelta en cuanto llega:
+  // desde el mundo abierto, volver a la ciudad pesa hasta que pasan horas.
+  let retornoInmediato = 0;
+  if (here.km >= 3 && isTravel(action.id)) {
+    const target = findLocation(travelTarget(action.id));
+    if (target.km < 3) {
+      const hoursHere = Math.max(0, (ctx.clock.t - (h.locationSince ?? ctx.clock.t)) / 60);
+      retornoInmediato = -Math.max(0, 45 - hoursHere * 3);
+    }
+  }
+  breakdown.retorno_inmediato = retornoInmediato;
+
   // 1. Necesidades que satisface (dominante).
   let needScore = 0;
   for (const key of NEED_KEYS) {
@@ -151,6 +178,13 @@ export function scoreAction(ctx: DecisionContext, action: ActionDef): ActionScor
   for (const [k, w] of Object.entries(action.traitInhibit ?? {})) {
     traitScore -= ((h.personality.traits[k as keyof typeof h.personality.traits] ?? 50) / 100) * (w ?? 0) * 18;
   }
+  // Facetas nuevas: la pereza frena el esfuerzo sostenido; la cobardía evita
+  // el riesgo físico; el egoísmo desincenta el favor social gratuito.
+  const isEffort = action.id === "trabajar" || action.id === "estudiar" || action.id === "entrenar_combate";
+  if (isEffort) traitScore -= (h.personality.traits.pereza / 100) * 12;
+  if ((action.tags ?? []).some((t) => t === "peleas" || t === "aventura")) {
+    traitScore -= (h.personality.traits.cobardia / 100) * 20;
+  }
   breakdown.traits = traitScore;
 
   // 4. Tensión ética (CK3 stress): coste de actuar contra los propios valores.
@@ -167,6 +201,8 @@ export function scoreAction(ctx: DecisionContext, action: ActionDef): ActionScor
   // Aburrido => busca ocio/apuestas/paseos. Motivado => estudia/trabaja/entrena.
   if (h.emotions.aburrimiento > 15) {
     if ((action.tags ?? []).some((t) => t === "apuestas" || t === "juegos_de_mesa") || action.id === "pasear") moodScore += h.emotions.aburrimiento * 0.3;
+    // Las paredes conocidas aburren: el mundo abierto llama (Godville).
+    if (isTravel(action.id) || action.id === "explorar") moodScore += h.emotions.aburrimiento * 0.45;
   }
   if (h.emotions.motivacion > 15 && (action.id === "estudiar" || action.id === "entrenar_combate" || action.id === "trabajar")) {
     moodScore += h.emotions.motivacion * 0.25;
@@ -176,6 +212,15 @@ export function scoreAction(ctx: DecisionContext, action: ActionDef): ActionScor
   if (h.breakdown === "apatico") moodScore -= 10;
   if (h.breakdown === "iracundo" && action.id === "beber") moodScore += 15;
   if (h.breakdown === "ansioso" && action.id === "rezar") moodScore += 12;
+  // Transición emocional: ira > 70 con percepción baja => impulsividad.
+  if (emotionImpulses(h.emotions, h.baseAttributes.percepcion).impulsive && (action.id === "beber" || action.id === "apostar")) {
+    moodScore += 18;
+  }
+  // Estrés acumulado (CK3): paraliza el esfuerzo, busca alivio inmediato.
+  if (h.stress > 50 && isEffort) moodScore -= (h.stress - 50) * 0.3;
+  if (h.stress > 50 && (action.restores.confort || action.id === "higiene" || action.id === "dormir")) {
+    moodScore += (h.stress - 50) * 0.2;
+  }
   breakdown.animo = moodScore;
 
   // 6. Gustos, fobias, adicciones, objetivos.
@@ -218,9 +263,24 @@ export function scoreAction(ctx: DecisionContext, action: ActionDef): ActionScor
   const noise = ctx.rng.gauss(0, 6);
   breakdown.ruido = noise;
 
+  // 10. Inquietud de mundo: cuantas más horas sin pisar el mundo abierto
+  // (km >= 3), más tira hacia explorar y viajar a zonas lejanas. Los saltos
+  // entre sitios de la ciudad NO la reinician. Pesada por la curiosidad.
+  let wanderlust = 0;
+  const wildTarget = isTravel(action.id)
+    ? findLocation(travelTarget(action.id)).km >= 3
+    : false;
+  if (wildTarget || action.id === "explorar") {
+    const hoursWild = Math.max(0, (ctx.clock.t - (h.lastWildVisit ?? 0)) / 60);
+    const curiosity = (h.personality.traits.curiosidad ?? 50) / 100;
+    wanderlust = Math.min(90, hoursWild * 0.9 * (0.5 + curiosity));
+  }
+  breakdown.inquietud = wanderlust;
+
   const total = needScore + motScore + traitScore - tension + moodScore
     + breakdown.gustos + breakdown.fobias + breakdown.antojo
-    + breakdown.objetivos + moneyPressure + habit + (breakdown.susurro ?? 0) + noise;
+    + breakdown.objetivos + moneyPressure + habit + (breakdown.susurro ?? 0)
+    + wanderlust + explorarAqui + retornoInmediato + noise;
 
   return { action, score: total, breakdown };
 }
@@ -245,4 +305,41 @@ export function decideNextAction(ctx: DecisionContext): ActionScore | null {
 
 export function actionDuration(rng: Rng, action: ActionDef): number {
   return Math.floor(rng.range(action.minMinutes, action.maxMinutes));
+}
+
+/** Acciones que el humano abandona si surge algo claramente mejor (regla +25). */
+const INTERRUPTIBLE = new Set([
+  "socializar", "pasear", "rezar", "holgazanear", "higiene", "beber", "apostar",
+]);
+
+/**
+ * Regla de compromiso de la matriz de decisión: solo cambia de acción si la
+ * nueva supera a la actual en +25 puntos, salvo emergencia de necesidad
+ * crítica (esa siempre interrumpe).
+ */
+export function considerInterrupt(ctx: DecisionContext, currentId: string): ActionScore | null {
+  const h = ctx.human;
+  const emergency = requiredEmergencyAction(h.needs);
+
+  if (!INTERRUPTIBLE.has(currentId)) {
+    // Una acción no interrumpible solo se abandona por emergencia distinta de ella.
+    if (!emergency || emergency === currentId) return null;
+  }
+
+  const curDef = ALL_ACTIONS.find((a) => a.id === currentId);
+  const curScore = curDef ? scoreAction(ctx, curDef).score : -1000;
+
+  const loc = findLocation(h.locationId);
+  let best: ActionScore | null = null;
+  for (const action of ALL_ACTIONS) {
+    const avail = isActionAvailable(h, action, loc, ctx.clock);
+    if (!avail.ok) continue;
+    const s = scoreAction(ctx, action);
+    if (!best || s.score > best.score) best = s;
+  }
+  if (!best) return null;
+  if (best.action.id === currentId) return null;
+  const margin = emergency && best.action.id === emergency ? 0 : 25;
+  if (best.score > curScore + margin) return best;
+  return null;
 }

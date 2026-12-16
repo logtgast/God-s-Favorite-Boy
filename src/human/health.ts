@@ -60,16 +60,21 @@ export function dailyIllnessChance(h: HealthState, hygiene: number, age: number)
 }
 
 /**
- * Riesgo anual de muerte (0..1). Considera edad vs. expectativa genética,
- * salud y carga de condiciones. Decisión #73: sin simulación compleja de
- * causas, factor condicionado por atributos y circunstancias.
+ * Riesgo anual de muerte (0..1). Antes de los 55: riesgo base bajo más la
+ * carga de condiciones y salud. Desde los 55: chequeo de mortalidad natural
+ * P = ((edad−50)^2.2 / 10000) × (2.0 − CON/100) × modificadores de enfermedad.
+ * La muerte definitiva solo se evita con Pergaminos de Resurrección o
+ * Transferencia de Alma (habilidades de deidad, fase futura).
  */
 export function annualDeathRisk(h: HealthState, age: number, constitution: number): number {
-  const yearsPast = Math.max(0, age - (h.geneticLifespan - 12));
-  let risk = 0.0012 + 0.0035 * Math.pow(yearsPast / 12, 1.8);
-  if (h.salud < 40) risk += (40 - h.salud) / 300;
+  let risk: number;
+  if (age >= 55) {
+    risk = Math.pow(age - 50, 2.2) / 10000 * (2.0 - constitution / 100);
+    if (h.salud < 50) risk *= 1.5;
+  } else {
+    risk = 0.0005;
+  }
   risk += conditionBurden(h) / 2500;
-  risk *= 1 + (50 - constitution) / 120;
   return Math.max(0, Math.min(0.9, risk));
 }
 

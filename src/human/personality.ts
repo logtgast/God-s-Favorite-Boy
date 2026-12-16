@@ -4,7 +4,9 @@
 
 export type TraitKey =
   | "valentia"
+  | "cobardia"
   | "diligencia"
+  | "pereza"
   | "curiosidad"
   | "sociabilidad" // interna, distinta del atributo
   | "ambicion"
@@ -12,21 +14,24 @@ export type TraitKey =
   | "desconfianza"
   | "paciencia"
   | "empatia"
+  | "altruismo"
+  | "egoismo"
+  | "arrogancia"
   | "templanza"
   | "optimismo"
   | "terquedad";
 
 export const TRAIT_KEYS: TraitKey[] = [
-  "valentia", "diligencia", "curiosidad", "sociabilidad", "ambicion",
-  "impulsividad", "desconfianza", "paciencia", "empatia", "templanza",
-  "optimismo", "terquedad",
+  "valentia", "cobardia", "diligencia", "pereza", "curiosidad", "sociabilidad",
+  "ambicion", "impulsividad", "desconfianza", "paciencia", "empatia",
+  "altruismo", "egoismo", "arrogancia", "templanza", "optimismo", "terquedad",
 ];
 
 export type Traits = Record<TraitKey, number>; // 0..100
 
-export type ValueKey = "honestidad" | "lealtad" | "honor" | "religion" | "libertad" | "familia" | "riqueza" | "conocimiento";
+export type ValueKey = "moralidad" | "honestidad" | "lealtad" | "honor" | "religion" | "libertad" | "justicia" | "familia" | "riqueza" | "conocimiento";
 export const VALUE_KEYS: ValueKey[] = [
-  "honestidad", "lealtad", "honor", "religion", "libertad", "familia", "riqueza", "conocimiento",
+  "moralidad", "honestidad", "lealtad", "honor", "religion", "libertad", "justicia", "familia", "riqueza", "conocimiento",
 ];
 export type Values = Record<ValueKey, number>; // 0..100
 
@@ -71,7 +76,18 @@ export interface Phobia {
 
 export type GoalKind =
   | "riqueza" | "maestria_profesional" | "familia" | "reconocimiento"
-  | "aventura" | "formacion" | "negocio" | "vida_tranquila";
+  | "aventura" | "formacion" | "negocio" | "vida_tranquila" | "redencion";
+
+/** Horizonte temporal de la meta: pondera su peso en la decisión. */
+export type GoalHorizon = "inmediata" | "corto" | "mediano" | "largo";
+
+/** Peso de cada horizonte en la matriz de decisión (lo urgente pesa más). */
+export const GOAL_HORIZON_WEIGHT: Record<GoalHorizon, number> = {
+  inmediata: 1.0,
+  corto: 0.9,
+  mediano: 0.75,
+  largo: 0.6,
+};
 
 export interface Goal {
   id: string;
@@ -82,6 +98,8 @@ export interface Goal {
   /** Progreso 0..1 si aplica. */
   progress: number;
   deadlineDays?: number;
+  /** Horizonte temporal (por defecto "corto"). */
+  horizon?: GoalHorizon;
 }
 
 export interface Personality {
